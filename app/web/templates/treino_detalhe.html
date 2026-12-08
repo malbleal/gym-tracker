@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}{{ plan.get('name', 'Ficha') }} &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<a href="/treinos" class="link-mudo">← Voltar para as fichas</a>
+<div class="cabecalho-pagina linha-entre">
+  <div>
+    <h1>{{ plan.get('name', 'Ficha') }}</h1>
+    <p class="mudo">
+      {{ exercicios | length }} exercícios
+      {% if plan.get('notes') %} &middot; {{ plan.get('notes') }}{% endif %}
+    </p>
+  </div>
+  {% if e_dono and exercicios %}
+  <button type="button" class="btn btn-primario" id="btn-iniciar">▶ Iniciar treino</button>
+  {% elif not e_dono %}
+  <span class="mudo">Somente o aluno dono da ficha executa o treino.</span>
+  {% endif %}
+</div>
+
+{% if not exercicios %}
+<div class="vazio">
+  <p><strong>Esta ficha não tem exercícios.</strong></p>
+</div>
+{% else %}
+<div class="cartao">
+  {% for e in exercicios %}
+  <div class="linha-exercicio">
+    <div class="linha-exercicio-info">
+      <span class="num-circulo">{{ loop.index }}</span>
+      <div>
+        <p><strong>{{ e.nome }}</strong>{% if e.grupo %} <span class="badge badge-neutro">{{ e.grupo }}</span>{% endif %}</p>
+        <p class="mudo">{{ e.series }}x{{ e.reps }} — {{ e.carga }}kg</p>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if e_dono and exercicios %}
+<dialog id="dialog-iniciar">
+  <h3>Iniciar treino</h3>
+  <p class="mudo">Escolha o tempo de descanso entre as séries.</p>
+  <div class="chips">
+    <button type="button" class="chip ativo" data-segundos="60">60s</button>
+    <button type="button" class="chip" data-segundos="90">90s</button>
+    <button type="button" class="chip" data-segundos="120">120s</button>
+  </div>
+  <form method="get" action="/treinos/{{ plan.get('id') }}/executar" class="formulario">
+    <input type="hidden" name="descanso" id="input-descanso" value="60">
+    <button type="submit" class="btn btn-primario btn-largo">Confirmar e iniciar</button>
+    <button type="button" class="btn btn-fantasma btn-largo" id="fechar-dialog">Cancelar</button>
+  </form>
+</dialog>
+<script>
+(function () {
+  var dialogo = document.getElementById('dialog-iniciar');
+  var botao = document.getElementById('btn-iniciar');
+  var input = document.getElementById('input-descanso');
+  var chips = dialogo.querySelectorAll('.chip[data-segundos]');
+  botao.addEventListener('click', function () { dialogo.showModal(); });
+  document.getElementById('fechar-dialog').addEventListener('click', function () { dialogo.close(); });
+  chips.forEach(function (c) {
+    c.addEventListener('click', function () {
+      chips.forEach(function (o) { o.classList.remove('ativo'); });
+      c.classList.add('ativo');
+      input.value = c.getAttribute('data-segundos');
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

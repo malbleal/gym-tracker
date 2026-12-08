@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block titulo %}Treino em andamento &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<a href="/treinos/{{ id_ficha }}" class="link-mudo">← Abandonar treino</a>
+
+<div id="tela-treino">
+  <div class="linha-entre">
+    <h1 id="nome-exercicio">—</h1>
+    <span class="badge" id="grupo-exercicio"></span>
+    <span class="badge badge-neutro" id="etiqueta-ex"></span>
+  </div>
+
+  <div class="cartao">
+    <div class="barras-series" id="barras"></div>
+    <p class="mudo centro" id="serie-texto"></p>
+
+    <div id="bloco-serie">
+      <div class="formulario apertado">
+        <div class="par-inputs">
+          <label class="rotulo-campo">Carga (kg)
+            <input type="number" id="carga" class="input-numero" min="0" step="0.5" value="0">
+          </label>
+          <label class="rotulo-campo">Repetições
+            <input type="number" id="reps" class="input-numero" min="1" step="1" value="12">
+          </label>
+        </div>
+        <button type="button" id="btn-concluir" class="btn btn-primario btn-largo">Concluir série</button>
+      </div>
+    </div>
+
+    <div id="bloco-descanso" class="centro-col oculto">
+      <div class="timer-circle"><span id="tempo">0</span></div>
+      <p class="mudo">Descanse...</p>
+      <button type="button" id="btn-pular" class="btn btn-fantasma">Pular descanso</button>
+    </div>
+  </div>
+
+  <div class="cartao" id="cartao-log">
+    <h3>Séries realizadas</h3>
+    <div class="log-series" id="lista-series"></div>
+  </div>
+</div>
+
+<div id="tela-fim" class="tela-fim oculto">
+  <div class="trofeu">🏆</div>
+  <h1>Treino concluído!</h1>
+  <p class="mudo" id="resumo-fim"></p>
+  <form method="post" action="/treinos/{{ id_ficha }}/finalizar" id="form-finalizar" class="form-fim formulario">
+    <input type="hidden" name="cargas" id="campo-cargas" value="[]">
+    <input type="hidden" name="duracao" id="campo-duracao" value="1">
+    <button type="submit" class="btn btn-primario btn-largo">Salvar no histórico</button>
+    <a href="/treinos/{{ id_ficha }}" class="btn btn-fantasma btn-largo">Descartar</a>
+  </form>
+</div>
+
+<script>
+  const TREINO = {{ dados | tojson }};
+  const exercicios = TREINO.exercicios;
+  let exIdx = 0, serieAtual = 1, registros = [], timer = null;
+  const inicio = Date.now();
+  const $ = (id) => document.getElementById(id);
+
+  function renderBarras(total, feitas) {
+    const cont = $('barras');
+    cont.innerHTML = '';
+    for (let i = 0; i < total; i++) {
+      const b = document.createElement('div');
+      b.className = 'barra' + (i < feitas ? ' feita' : (i === feitas ? ' atual' : ''));
+      cont.appendChild(b);
+    }
+  }
+
+  function renderLog() {
+    const cont = $('lista-series');
+    cont.innerHTML = '';
+    for (const r of registros) {
+      const linha = document.createElement('div');
+      linha.className = 'log-serie';
+      const esq = document.createElement('span');
+      esq.className = 'mudo';
+      esq.textContent = r.exerciseName + ' — S' + r.setNumber;
+      const dir = document.createElement('span');
+      dir.textContent = r.weight + 'kg × ' + r.reps;
+      linha.appendChild(esq);
+      linha.appendChild(dir);
+      cont.appendChild(linha);
+    }
+    $('cartao-log').classList.toggle('oculto', registros.length === 0);
+  }
+
+  function render() {
+    const ex = exercicios[exIdx];
+    $('nome-exercicio').textContent = ex.nome;
+    $('grupo-exercicio').textContent = ex.grupo;
+    $('etiqueta-ex').textContent = (exIdx + 1) + '/' + exercicios.length;
+    renderBarras(ex.series, serieAtual - 1);
+    $('serie-texto').textContent = 'Série ' + serieAtual + ' de ' + ex.series;
+    renderLog();
+  }
+
+  function entrarNoExercicio(i) {
+    exIdx = i;
+    serieAtual = 1;
+    const ex = exercicios[i];
+    $('carga').value = ex.carga;
+    $('reps').value = ex.reps;
+    render();
+  }
+
+  function descansar() {
+    $('bloco-serie').classList.add('oculto');
+    $('bloco-descanso').classList.remove('oculto');
+    let t = TREINO.descanso;
+    $('tempo').textContent = t;
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => {
+      t -= 1;
+      if (t <= 0) pararDescanso();
+      else $('tempo').textContent = t;
+    }, 1000);
+  }
+
+  function pararDescanso() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $('bloco-descanso').classList.add('oculto');
+    $('bloco-serie').classList.remove('oculto');
+  }
+
+  function concluirSerie() {
+    const ex = exercicios[exIdx];
+    const carga = parseFloat($('carga').value) || 0;
+    const reps = parseInt($('reps').value, 10) || 1;
+    registros.push({ exerciseName: ex.nome, muscleGroup: ex.grupo, setNumber: serieAtual, reps: reps, weight: carga, completed: true });
+    if (serieAtual < ex.series) {
+      serieAtual += 1;
+      render();
+      descansar();
+    } else if (exIdx < exercicios.length - 1) {
+      entrarNoExercicio(exIdx + 1);
+      descansar();
+    } else {
+      terminar();
+    }
+  }
+
+  function minutos() {
+    return Math.max(1, Math.round((Date.now() - inicio) / 60000));
+  }
+
+  function terminar() {
+    pararDescanso();
+    $('tela-treino').classList.add('oculto');
+    $('tela-fim').classList.remove('oculto');
+    $('resumo-fim').textContent = TREINO.nome + ' — ' + registros.length + ' séries completadas em ~' + minutos() + ' min';
+  }
+
+  $('btn-concluir').addEventListener('click', concluirSerie);
+  $('btn-pular').addEventListener('click', pararDescanso);
+  $('form-finalizar').addEventListener('submit', function () {
+    $('campo-cargas').value = JSON.stringify(registros);
+    $('campo-duracao').value = String(minutos());
+  });
+
+  entrarNoExercicio(0);
+</script>
+{% endblock %}

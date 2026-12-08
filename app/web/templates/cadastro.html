@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Criar conta &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="caixa-auth larga">
+  <h1>Criar conta</h1>
+  <p class="mudo centro">Comece no plano Free. Depois você pode se vincular a um professor pelo código dele.</p>
+  {% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+  <form method="post" action="/cadastro" class="formulario">
+    <label>Nome completo
+      <input type="text" name="fullName" required value="{{ valores.get('fullName', '') }}" autofocus>
+    </label>
+    <label>E-mail
+      <input type="email" name="email" required value="{{ valores.get('email', '') }}">
+    </label>
+    <div class="par-inputs">
+      <label>CPF
+        <input type="text" name="cpf" required inputmode="numeric"
+               value="{{ valores.get('cpf', '') }}" placeholder="00000000000">
+      </label>
+      <label>Telefone (WhatsApp)
+        <input type="text" name="phone" required inputmode="tel"
+               value="{{ valores.get('phone', '') }}" placeholder="(00) 00000-0000">
+      </label>
+    </div>
+    <label>Senha
+      <input type="password" name="password" required>
+    </label>
+    <label>Confirmar senha
+      <input type="password" name="password2" required>
+    </label>
+    <button type="submit" class="btn btn-primario btn-largo">Criar conta</button>
+    <p class="mudo centro">Já tem conta? <a href="/login">Entrar</a></p>
+  </form>
+</div>
+{% endblock %}

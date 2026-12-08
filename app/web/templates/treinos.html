@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Fichas de Treino &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina linha-entre">
+  <div>
+    <h1>Fichas de Treino</h1>
+    <p class="mudo">Abra uma ficha para ver os exercícios e iniciar o treino.</p>
+  </div>
+</div>
+
+{% if ok %}<div class="alerta-ok">{{ ok }}</div>{% endif %}
+{% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+{% if falhou %}<div class="alerta-erro">Não foi possível carregar as fichas. Verifique o uvicorn.</div>{% endif %}
+
+{% if fichas %}
+<div class="grade">
+  {% for f in fichas %}
+  <div class="cartao cartao-ficha">
+    <div class="linha-entre">
+      <h3>{{ f.nome }}</h3>
+      <span class="badge">{{ f.sessoes }} sessão{{ 'ões' if f.sessoes != 1 else '' }}</span>
+    </div>
+    {% if f.primeiros %}
+    <div class="chips-mini">
+      {% for n in f.primeiros %}<span class="badge badge-neutro">{{ n }}</span>{% endfor %}
+      {% if f.extras %}<span class="badge badge-neutro">+{{ f.extras }}</span>{% endif %}
+    </div>
+    {% endif %}
+    <p class="mudo">{{ f.qtd }} exercício{{ 's' if f.qtd != 1 else '' }}</p>
+    <div class="acoes-linha">
+      <a class="btn btn-primario btn-pequeno" href="/treinos/{{ f.id }}">Ver ficha</a>
+      {% if f.pode_excluir %}
+      <form method="post" action="/treinos/{{ f.id }}/excluir" class="inline"
+            onsubmit="return confirm('Excluir esta ficha? As sessões já registradas dela também serão excluídas.')">
+        <button type="submit" class="btn btn-perigo btn-pequeno">Excluir</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif not falhou %}
+<div class="vazio">
+  <p><strong>Nenhuma ficha por aqui ainda.</strong></p>
+  <p class="mudo">As fichas criadas por você ou pelo seu professor aparecem nesta lista.</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar exercício' if modo == 'editar' else 'Novo exercício' }} &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="caixa-auth larga">
+  <h1>{{ 'Editar exercício' if modo == 'editar' else 'Novo exercício' }}</h1>
+  {% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+  <form method="post"
+        action="{{ ('/exercicios/' ~ exercicio.get('id') ~ '/editar') if modo == 'editar' else '/exercicios/novo' }}{% if aba == 'meus' %}?aba=meus{% endif %}"
+        class="formulario">
+    <input type="hidden" name="aba" value="{{ aba }}">
+    <label>Nome
+      <input type="text" name="name" required autofocus value="{{ exercicio.get('name', '') }}">
+    </label>
+    <label>Grupo muscular
+      <input type="text" name="muscleGroup" required list="grupos" value="{{ exercicio.get('muscleGroup', '') }}">
+      <datalist id="grupos">
+        {% for g in grupos_sugeridos %}<option value="{{ g }}"></option>{% endfor %}
+      </datalist>
+    </label>
+    <label>Descrição (opcional)
+      <textarea name="description" rows="3">{{ exercicio.get('description') or '' }}</textarea>
+    </label>
+    <label>URL do vídeo (opcional)
+      <input type="text" name="videoUrl" value="{{ exercicio.get('videoUrl') or '' }}" placeholder="https://...">
+    </label>
+    <button type="submit" class="btn btn-primario btn-largo">Salvar</button>
+    <a href="/exercicios{% if aba == 'meus' %}?aba=meus{% endif %}" class="btn btn-fantasma btn-largo">Cancelar</a>
+  </form>
+</div>
+{% endblock %}

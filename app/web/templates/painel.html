@@ -1,0 +1,50 @@
+﻿{% extends "base.html" %}
+{% block titulo %}Painel &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina">
+  <h1>Olá, {{ usuario.get('name') or usuario.email }}</h1>
+  <p class="mudo">Visão geral da sua conta</p>
+</div>
+
+<div class="cartelas">
+  <div class="cartao cartela">
+    <span class="cartela-rotulo">Assinatura</span>
+    <span class="cartela-valor">{{ {'FREE': 'Free', 'PRO': 'Pro'}.get(assinatura.get('plan', ''), assinatura.get('plan', '') or '—') }}</span>
+    <span class="badge">{{ {'ACTIVE': 'Ativa', 'PENDING': 'Pendente', 'CANCELED': 'Cancelada', 'EXPIRED': 'Expirada'}.get(assinatura.get('status', ''), assinatura.get('status', '') or '—') }}</span>
+  </div>
+  <div class="cartao cartela">
+    <span class="cartela-rotulo">Fichas</span>
+    <span class="cartela-valor">{{ fichas|length }}{% if assinatura.get('limit') %} <small>de {{ assinatura.get('limit') }}</small>{% endif %}</span>
+    <span class="mudo">limite do seu plano</span>
+  </div>
+  <div class="cartao cartela">
+    <span class="cartela-rotulo">Perfil</span>
+    <span class="cartela-valor cartela-pequena">{{ usuario.email }}</span>
+    <span class="badge">{{ usuario.get('role', '') }}</span>
+  </div>
+</div>
+
+{% if assinatura.get('pendingPix') %}
+<div class="alerta-aviso">PIX pendente de confirmação. O plano Pro libera assim que o pagamento for confirmado.</div>
+{% endif %}
+
+<h2>Suas fichas</h2>
+{% if erro_fichas %}
+  <div class="alerta-erro">Não foi possível carregar as fichas. Verifique se o uvicorn está no ar.</div>
+{% elif fichas %}
+  <div class="grade">
+    {% for ficha in fichas %}
+    <div class="cartao cartao-ficha">
+      <h3>{{ ficha.get('name') or 'Ficha sem nome' }}</h3>
+      <p class="mudo">{{ ficha.get('exercises', []) | length }} exercícios &middot; {{ ficha.get('_count', {}).get('sessions', 0) }} sessões registradas</p>
+      <p class="mudo">Criada em {{ (ficha.get('createdAt') or '')[:10] }}</p>
+    </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="vazio">
+    <p><strong>Nenhuma ficha por aqui ainda.</strong></p>
+    <p class="mudo">A criação e execução de fichas chega no lote de Treinos.</p>
+  </div>
+{% endif %}
+{% endblock %}

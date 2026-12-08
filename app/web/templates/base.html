@@ -1,0 +1,31 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}GymTracker{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐔</text></svg>">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+{% if usuario %}
+<nav class="topo">
+  <div class="topo-conteudo">
+    <a href="/painel" class="logo">🐔 GymTracker</a>
+    <div class="topo-links">
+      <a href="/painel" class="{{ 'ativo' if request.url.path == '/painel' else '' }}">Painel</a>
+      <a href="/treinos" class="{{ 'ativo' if request.url.path.startswith('/treinos') else '' }}">Treinos</a>
+      <a href="/exercicios" class="{{ 'ativo' if request.url.path.startswith('/exercicios') else '' }}">Exercícios</a>
+    </div>
+    <div class="topo-usuario">
+      <span>{{ usuario.get('name') or usuario.email }}{% if usuario.get('role') %} &middot; {{ usuario.get('role') }}{% endif %}</span>
+      <a href="/logout" class="btn btn-fantasma btn-pequeno">Sair</a>
+    </div>
+  </div>
+</nav>
+{% endif %}
+<main class="conteudo">
+{% block conteudo %}{% endblock %}
+</main>
+</body>
+</html>
