@@ -5,8 +5,8 @@
   <div>
     <h1>Exercícios</h1>
     <p class="mudo">
-      {% if role == 'ADMIN' %}Biblioteca padrão do app e exercícios dos professores.
-      {% elif role == 'PROFESSOR' %}{% if aba == 'meus' %}Apenas os exercícios criados por você.{% else %}Biblioteca global + os seus exercícios.{% endif %}
+      {% if role == 'ADMIN' %}{% if aba == 'arquivados' %}Exercícios arquivados do app e dos professores.{% else %}Biblioteca padrão do app e exercícios dos professores.{% endif %}
+      {% elif role == 'PROFESSOR' %}{% if aba == 'meus' %}Apenas os exercícios criados por você.{% elif aba == 'arquivados' %}Exercícios arquivados — globais e os seus; você gerencia os seus.{% else %}Biblioteca global + os seus exercícios.{% endif %}
       {% else %}Biblioteca global de exercícios.{% endif %}
     </p>
   </div>
@@ -15,8 +15,14 @@
 
 {% if role == 'PROFESSOR' %}
 <div class="abas">
-  <a href="{{ href_biblioteca }}" class="aba {{ 'ativa' if aba != 'meus' else '' }}">Biblioteca</a>
+  <a href="{{ href_biblioteca }}" class="aba {{ 'ativa' if aba != 'meus' and aba != 'arquivados' else '' }}">Biblioteca</a>
   <a href="{{ href_meus }}" class="aba {{ 'ativa' if aba == 'meus' else '' }}">Meus exercícios</a>
+  <a href="{{ href_arquivados }}" class="aba {{ 'ativa' if aba == 'arquivados' else '' }}">Arquivados</a>
+</div>
+{% elif role == 'ADMIN' %}
+<div class="abas">
+  <a href="{{ href_biblioteca }}" class="aba {{ 'ativa' if aba != 'arquivados' else '' }}">Biblioteca</a>
+  <a href="{{ href_arquivados }}" class="aba {{ 'ativa' if aba == 'arquivados' else '' }}">Arquivados</a>
 </div>
 {% endif %}
 
@@ -27,14 +33,10 @@
 <div class="barra-filtros">
   <form method="get" action="/exercicios" class="form-busca">
     <input type="hidden" name="grupo" value="{{ grupo_atual }}">
-    {% if arquivados == '1' %}<input type="hidden" name="arquivados" value="1">{% endif %}
-    {% if aba == 'meus' %}<input type="hidden" name="aba" value="meus">{% endif %}
+    {% if aba %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}
     <input type="search" name="busca" value="{{ busca }}" placeholder="Buscar por nome...">
     <button type="submit" class="btn btn-fantasma">Buscar</button>
   </form>
-  {% if role != 'ALUNO' %}
-  <a class="link-mudo" href="{{ href_arquivados }}">{{ 'Ocultar arquivados' if arquivados == '1' else 'Mostrar arquivados' }}</a>
-  {% endif %}
 </div>
 
 <div class="chips">
@@ -62,17 +64,15 @@
       {% if role != 'ALUNO' %}
       <td>
         {% if e.get('_dono') %}
-          <a class="btn btn-fantasma btn-pequeno" href="/exercicios/{{ e.get('id') }}/editar{% if aba == 'meus' %}?aba=meus{% endif %}">Editar</a>
+          <a class="btn btn-fantasma btn-pequeno" href="/exercicios/{{ e.get('id') }}/editar{% if aba %}?aba={{ aba }}{% endif %}">Editar</a>
           <form method="post" action="/exercicios/{{ e.get('id') }}/arquivar" class="inline">
             <input type="hidden" name="estado" value="{{ '1' if e.get('archived') else '0' }}">
-            <input type="hidden" name="arquivados" value="{{ arquivados }}">
             <input type="hidden" name="aba" value="{{ aba }}">
             <button type="submit" class="btn btn-fantasma btn-pequeno">{{ 'Reativar' if e.get('archived') else 'Arquivar' }}</button>
           </form>
           {% if not e.get('archived') %}
           <form method="post" action="/exercicios/{{ e.get('id') }}/excluir" class="inline"
                 onsubmit="return confirm('Excluir este exercício? Se ele estiver em uso em fichas, será arquivado em vez de excluído.')">
-            <input type="hidden" name="arquivados" value="{{ arquivados }}">
             <input type="hidden" name="aba" value="{{ aba }}">
             <button type="submit" class="btn btn-perigo btn-pequeno">Excluir</button>
           </form>
@@ -91,6 +91,7 @@
   <p><strong>Nenhum exercício encontrado.</strong></p>
   <p class="mudo">
     {% if busca %}Tente outro termo de busca.
+    {% elif aba == 'arquivados' %}Nenhum exercício arquivado por aqui.
     {% elif aba == 'meus' %}Você ainda não criou exercícios. Use o botão "+ Novo exercício".
     {% elif pode_criar %}Crie o primeiro com "+ Novo exercício".
     {% else %}A biblioteca global ainda não tem exercícios neste filtro.{% endif %}

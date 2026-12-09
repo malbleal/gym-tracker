@@ -18,6 +18,9 @@
       <a href="/historico" {% if request.url.path.startswith('/historico') %}class="ativo"{% endif %}>Histórico</a>
       <a href="/progressao" {% if request.url.path.startswith('/progressao') %}class="ativo"{% endif %}>Progressão</a>
       <a href="/exercicios" {% if request.url.path.startswith('/exercicios') %}class="ativo"{% endif %}>Exercícios</a>
+      {% if usuario.get('role') in ('PROFESSOR', 'ADMIN') %}
+      <a href="/meus-alunos" {% if request.url.path.startswith('/meus-alunos') %}class="ativo"{% endif %}>Meus Alunos</a>
+      {% endif %}
       {% if usuario.get('role') == 'ADMIN' %}
       <a href="/admin/usuarios" {% if request.url.path.startswith('/admin/usuarios') %}class="ativo"{% endif %}>Usuários</a>
       {% endif %}

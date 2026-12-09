@@ -298,50 +298,32 @@ def list_sessions(
     return [serialize_session(s) for s in sessions]
 
 
-@router.post("/sessions", status_code=201)
-def create_session(
-    payload: SessionCreate,
+@router.get("/sessions")
+def list_sessions(
+    student_id: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    # A sessao so pode ser registrada em uma ficha do proprio aluno
-    plan = db.get(WorkoutPlan, payload.planId)
-    if not plan or plan.student_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ficha não encontrada")
+    # Por padrao, somente as sessoes do proprio usuario. Professor e ADMIN
+    # podem consultar as de um aluno (mesma regra do GET /alunos/{id}:
+    # professor ve apenas alunos vinculados a ele; ADMIN ve qualquer aluno).
+    alvo = user.id
+    if student_id and student_id != user.id:
+        if user.role not in (Role.PROFESSOR, Role.ADMIN):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Não autorizado")
+        student = db.get(User, student_id)
+        if not student:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Aluno não encontrado")
+        if user.role != Role.ADMIN and student.teacher_id != user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Aluno não vinculado a você.")
+        alvo = student.id
 
-    # Deduplicacao: se ja houve sessao desta ficha nos ultimos 45 segundos,
-    # e reenvio (duplo clique / navegador) — devolve a sessao existente
-    # em vez de gravar outra, mesmo que as series venham diferentes.
-    agora = datetime.now(timezone.utc).replace(tzinfo=None)
-    recente = (
+    sessions = (
         db.query(WorkoutSession)
-        .filter(
-            WorkoutSession.plan_id == payload.planId,
-            WorkoutSession.finished_at >= agora - JANELA_DEDUP,
-        )
-        .order_by(WorkoutSession.finished_at.desc())
-        .first()
+        .join(WorkoutPlan, WorkoutSession.plan_id == WorkoutPlan.id)
+        .options(selectinload(WorkoutSession.sets), selectinload(WorkoutSession.plan))
+        .filter(WorkoutPlan.student_id == alvo)
+        .order_by(WorkoutSession.started_at.desc())
+        .all()
     )
-    if recente:
-        return JSONResponse(status_code=200, content=serialize_session(recente))
-
-    session = WorkoutSession(
-        plan_id=payload.planId,
-        finished_at=agora,
-        duration_min=payload.durationMin,
-        sets=[
-            WorkoutSessionSet(
-                set_number=s.setNumber,
-                reps=s.reps,
-                weight=s.weight,
-                completed=s.completed,
-                exercise_name=(s.exerciseName or "").strip(),
-                muscle_group=(s.muscleGroup or "").strip(),
-            )
-            for s in payload.sets
-        ],
-    )
-    db.add(session)
-    db.commit()
-    db.refresh(session)
-    return serialize_session(session)
+    return [serialize_session(s) for s in sessions]

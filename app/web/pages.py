@@ -384,10 +384,12 @@ async def acao_admin_usuarios(
 
 
 # Registro das paginas adicionais (mantenha no fim do arquivo).
+from app.web.alunos import router as alunos_router  # noqa: E402
 from app.web.exercicios import router as exercicios_router  # noqa: E402
 from app.web.historico import router as historico_router  # noqa: E402
 from app.web.treinos import router as treinos_router  # noqa: E402
 
+router.include_router(alunos_router)
 router.include_router(exercicios_router)
 router.include_router(historico_router)
 router.include_router(treinos_router)

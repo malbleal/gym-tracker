@@ -37,16 +37,14 @@ def _e_dono(usuario: dict, exercicio: dict) -> bool:
     return False
 
 
-def _voltar(ok: str = "", erro: str = "", arquivados: bool = False, aba: str = "") -> RedirectResponse:
+def _voltar(ok: str = "", erro: str = "", aba: str = "") -> RedirectResponse:
     params = []
     if ok:
         params.append("ok=" + quote(ok))
     if erro:
         params.append("erro=" + quote(erro))
-    if arquivados:
-        params.append("arquivados=1")
-    if aba == "meus":
-        params.append("aba=meus")
+    if aba:
+        params.append("aba=" + quote(aba))
     url = "/exercicios" + ("?" + "&".join(params) if params else "")
     return RedirectResponse(url, status_code=303)
 
@@ -63,7 +61,6 @@ async def pagina_exercicios(
     request: Request,
     busca: str = "",
     grupo: str = "Todos",
-    arquivados: str = "",
     aba: str = "",
     ok: str = "",
     erro: str = "",
@@ -78,13 +75,15 @@ async def pagina_exercicios(
     pode_criar = role in ("PROFESSOR", "ADMIN")
     if aba == "meus" and role != "PROFESSOR":
         aba = ""  # a aba "Meus exercicios" existe apenas para o professor
+    if aba == "arquivados" and role == "ALUNO":
+        aba = ""  # o aluno nao gerencia exercicios, entao nao ve arquivados
 
     # Uma unica chamada: o filtro de grupo e aplicado aqui para que os chips
     # fiquem estaveis enquanto o usuario navega entre os grupos.
     params = {}
     if busca.strip():
         params["search"] = busca.strip()
-    if arquivados == "1":
+    if aba == "arquivados":
         params["includeArchived"] = "1"
 
     exercicios: list = []
@@ -109,6 +108,10 @@ async def pagina_exercicios(
     if aba == "meus":
         exercicios = [e for e in exercicios if e.get("ownerId") == usuario.get("id")]
 
+    # Aba "Arquivados": somente os arquivados (os ativos ficam nas outras abas).
+    if aba == "arquivados":
+        exercicios = [e for e in exercicios if e.get("archived")]
+
     grupos = sorted({e.get("muscleGroup", "") for e in exercicios if e.get("muscleGroup")})
     if grupo and grupo != "Todos":
         exercicios = [e for e in exercicios if e.get("muscleGroup") == grupo]
@@ -116,15 +119,12 @@ async def pagina_exercicios(
     for e in exercicios:
         e["_dono"] = _e_dono(usuario, e)
 
-    def _url(g: str, arq: Optional[str] = None, nova_aba: Optional[str] = None) -> str:
+    def _url(g: str, nova_aba: Optional[str] = None) -> str:
         p = {}
         if busca.strip():
             p["busca"] = busca.strip()
         if g and g != "Todos":
             p["grupo"] = g
-        arq_final = arquivados if arq is None else arq
-        if arq_final == "1":
-            p["arquivados"] = "1"
         aba_final = aba if nova_aba is None else nova_aba
         if aba_final:
             p["aba"] = aba_final
@@ -135,7 +135,7 @@ async def pagina_exercicios(
 
     href_biblioteca = _url("Todos", nova_aba="")
     href_meus = _url("Todos", nova_aba="meus")
-    href_arquivados = _url(grupo, arq=("0" if arquivados == "1" else "1"))
+    href_arquivados = _url("Todos", nova_aba="arquivados")
 
     return templates.TemplateResponse(
         request,
@@ -143,7 +143,7 @@ async def pagina_exercicios(
         {
             "usuario": usuario, "role": role, "pode_criar": pode_criar,
             "exercicios": exercicios, "chips": chips, "href_arquivados": href_arquivados,
-            "busca": busca, "grupo_atual": grupo, "arquivados": arquivados, "aba": aba,
+            "busca": busca, "grupo_atual": grupo, "aba": aba,
             "href_biblioteca": href_biblioteca, "href_meus": href_meus,
             "ok": ok, "erro": erro, "falhou": falhou,
         },
@@ -284,7 +284,7 @@ async def salvar_exercicio(
 
 
 @router.post("/exercicios/{id_exercicio}/arquivar")
-async def alternar_arquivamento(request: Request, id_exercicio: str, estado: str = Form(""), arquivados: str = Form(""), aba: str = Form("")):
+async def alternar_arquivamento(request: Request, id_exercicio: str, estado: str = Form(""), aba: str = Form("")):
     token, usuario = await _guarda(request)
     if not token:
         return RedirectResponse("/login", status_code=303)
@@ -298,16 +298,14 @@ async def alternar_arquivamento(request: Request, id_exercicio: str, estado: str
     try:
         resp = await chamar_api("PATCH", f"/exercises/{id_exercicio}", token=token, json={"archived": novo_estado})
     except Exception:
-        return _voltar(erro="Servidor indisponível.", arquivados=arquivados == "1", aba=aba)
+        return _voltar(erro="Servidor indisponível.", aba=aba)
     if resp.status_code == 200:
-        return _voltar(ok="Exercício arquivado." if novo_estado else "Exercício reativado.",
-                       arquivados=arquivados == "1", aba=aba)
-    return _voltar(erro=detalhe_do_erro(resp, "Não foi possível arquivar."),
-                   arquivados=arquivados == "1", aba=aba)
+        return _voltar(ok="Exercício arquivado." if novo_estado else "Exercício reativado.", aba=aba)
+    return _voltar(erro=detalhe_do_erro(resp, "Não foi possível arquivar."), aba=aba)
 
 
 @router.post("/exercicios/{id_exercicio}/excluir")
-async def excluir_exercicio(request: Request, id_exercicio: str, arquivados: str = Form(""), aba: str = Form("")):
+async def excluir_exercicio(request: Request, id_exercicio: str, aba: str = Form("")):
     token, usuario = await _guarda(request)
     if not token:
         return RedirectResponse("/login", status_code=303)
@@ -320,15 +318,13 @@ async def excluir_exercicio(request: Request, id_exercicio: str, arquivados: str
     try:
         resp = await chamar_api("DELETE", f"/exercises/{id_exercicio}", token=token)
     except Exception:
-        return _voltar(erro="Servidor indisponível.", arquivados=arquivados == "1", aba=aba)
+        return _voltar(erro="Servidor indisponível.", aba=aba)
     if resp.status_code == 200:
         try:
             dados = resp.json()
         except Exception:
             dados = {}
         if isinstance(dados, dict) and dados.get("archived"):
-            return _voltar(ok="O exercício está em uso em fichas, então foi arquivado em vez de excluído.",
-                           arquivados=arquivados == "1", aba=aba)
-        return _voltar(ok="Exercício excluído.", arquivados=arquivados == "1", aba=aba)
-    return _voltar(erro=detalhe_do_erro(resp, "Não foi possível excluir."),
-                   arquivados=arquivados == "1", aba=aba)
+            return _voltar(ok="O exercício está em uso em fichas, então foi arquivado em vez de excluído.", aba=aba)
+        return _voltar(ok="Exercício excluído.", aba=aba)
+    return _voltar(erro=detalhe_do_erro(resp, "Não foi possível excluir."), aba=aba)
