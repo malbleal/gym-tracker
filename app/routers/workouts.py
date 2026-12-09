@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+﻿from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -23,6 +23,10 @@ from app.schemas.workout import PlanCreate, PlanUpdate, SessionCreate
 router = APIRouter(tags=["Treinos"])
 
 PLAN_LIMITS = {PlanType.FREE: 3, PlanType.PRO: 10}
+
+# Deduplicacao de sessoes: reenvios da mesma ficha dentro desta janela
+# (duplo clique, reenvio do navegador) nao gravam uma segunda sessao.
+JANELA_DEDUP = timedelta(seconds=45)
 
 
 def effective_plan_type(sub: Subscription | None) -> PlanType:
@@ -305,9 +309,25 @@ def create_session(
     if not plan or plan.student_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ficha não encontrada")
 
+    # Deduplicacao: se ja houve sessao desta ficha nos ultimos 45 segundos,
+    # e reenvio (duplo clique / navegador) — devolve a sessao existente
+    # em vez de gravar outra, mesmo que as series venham diferentes.
+    agora = datetime.now(timezone.utc).replace(tzinfo=None)
+    recente = (
+        db.query(WorkoutSession)
+        .filter(
+            WorkoutSession.plan_id == payload.planId,
+            WorkoutSession.finished_at >= agora - JANELA_DEDUP,
+        )
+        .order_by(WorkoutSession.finished_at.desc())
+        .first()
+    )
+    if recente:
+        return JSONResponse(status_code=200, content=serialize_session(recente))
+
     session = WorkoutSession(
         plan_id=payload.planId,
-        finished_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        finished_at=agora,
         duration_min=payload.durationMin,
         sets=[
             WorkoutSessionSet(

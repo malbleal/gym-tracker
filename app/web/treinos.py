@@ -394,15 +394,10 @@ async def finalizar_treino(request: Request, id_ficha: str, cargas: str = Form("
         return RedirectResponse("/login", status_code=303)
     if not usuario:
         return RedirectResponse("/logout", status_code=303)
-    try:
-        resp = await chamar_api("GET", f"/plans/{id_ficha}", token=token)
-    except Exception:
-        return _voltar(erro="Servidor indisponível. Verifique o uvicorn na porta 8000.")
-    if resp.status_code != 200:
-        return _voltar(erro="Ficha não encontrada.")
-    plan = resp.json()
-    if plan.get("studentId") != usuario.get("id"):
-        return _voltar(erro="Apenas o aluno dono da ficha pode registrar o treino.")
+
+    # Sem GET /plans/{id} antes de gravar: a API já valida no POST /sessions
+    # que a ficha existe e pertence ao proprio aluno. Uma chamada a menos
+    # deixa o salvamento sensivelmente mais rapido.
     try:
         registros = json.loads(cargas or "[]")
     except (TypeError, ValueError):
@@ -442,6 +437,8 @@ async def finalizar_treino(request: Request, id_ficha: str, cargas: str = Form("
         return _voltar(erro="Servidor indisponível. Verifique o uvicorn na porta 8000.")
     if resp.status_code in (200, 201):
         return _voltar(ok=f"Treino salvo no histórico: {len(series)} série(s) registrada(s).")
+    if resp.status_code == 404:
+        return _voltar(erro="Ficha não encontrada ou você não é o dono dela.")
     return _voltar(erro=detalhe_do_erro(resp, "Não foi possível salvar o treino no histórico."))
 
 

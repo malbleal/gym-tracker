@@ -13,13 +13,13 @@
   <div class="topo-conteudo">
     <a href="/painel" class="logo">🐔 GymTracker</a>
     <div class="topo-links">
-      <a href="/painel" class="{{ 'ativo' if request.url.path == '/painel' else '' }}">Painel</a>
-      <a href="/treinos" class="{{ 'ativo' if request.url.path.startswith('/treinos') else '' }}">Treinos</a>
-      <a href="/historico" class="{{ 'ativo' if request.url.path.startswith('/historico') else '' }}">Histórico</a>
-      <a href="/progressao" class="{{ 'ativo' if request.url.path.startswith('/progressao') else '' }}">Progressão</a>
-      <a href="/exercicios" class="{{ 'ativo' if request.url.path.startswith('/exercicios') else '' }}">Exercícios</a>
+      <a href="/painel" {% if request.url.path == '/painel' %}class="ativo"{% endif %}>Painel</a>
+      <a href="/treinos" {% if request.url.path.startswith('/treinos') %}class="ativo"{% endif %}>Treinos</a>
+      <a href="/historico" {% if request.url.path.startswith('/historico') %}class="ativo"{% endif %}>Histórico</a>
+      <a href="/progressao" {% if request.url.path.startswith('/progressao') %}class="ativo"{% endif %}>Progressão</a>
+      <a href="/exercicios" {% if request.url.path.startswith('/exercicios') %}class="ativo"{% endif %}>Exercícios</a>
       {% if usuario.get('role') == 'ADMIN' %}
-      <a href="/admin/usuarios" class="{{ 'ativo' if request.url.path.startswith('/admin/usuarios') else '' }}">Usuários</a>
+      <a href="/admin/usuarios" {% if request.url.path.startswith('/admin/usuarios') %}class="ativo"{% endif %}>Usuários</a>
       {% endif %}
     </div>
     <div class="topo-usuario">
@@ -32,5 +32,32 @@
 <main class="conteudo">
 {% block conteudo %}{% endblock %}
 </main>
+
+<script>
+  (function () {
+    // Trava anti-duplo-clique: ao enviar qualquer formulario, todos os botoes
+    // dele sao desativados ate a resposta voltar. Cliques extra nao fazem nada.
+    document.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return; // um confirm() cancelou o envio; nao trava nada
+      var f = e.target;
+      if (f.dataset.enviado === '1') { e.preventDefault(); return; }
+      f.dataset.enviado = '1';
+      var botoes = f.querySelectorAll('button, input[type="submit"]');
+      for (var i = 0; i < botoes.length; i++) { botoes[i].disabled = true; }
+      setTimeout(function () { // se nada acontecer em 15s, destrava
+        f.dataset.enviado = '';
+        for (var i = 0; i < botoes.length; i++) { botoes[i].disabled = false; }
+      }, 15000);
+    });
+    // Botao voltar do navegador restaura a pagina do cache: destrava tudo.
+    window.addEventListener('pageshow', function (e) {
+      if (!e.persisted) return;
+      var formularios = document.querySelectorAll('form');
+      for (var i = 0; i < formularios.length; i++) { formularios[i].dataset.enviado = ''; }
+      var botoes = document.querySelectorAll('button, input[type="submit"]');
+      for (var j = 0; j < botoes.length; j++) { botoes[j].disabled = false; }
+    });
+  })();
+</script>
 </body>
 </html>

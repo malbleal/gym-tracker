@@ -3,7 +3,7 @@
 {% block conteudo %}
 <div class="cabecalho-pagina">
   <h1>Progressão</h1>
-  <p class="mudo">Evolução das suas cargas: média de peso por treino em cada exercício.</p>
+  <p class="mudo">Evolução do peso ao longo dos dias: carga média por treino em cada exercício.</p>
 </div>
 
 {% if falhou %}<div class="alerta-erro">Não foi possível carregar a progressão. Verifique o uvicorn.</div>{% endif %}
@@ -62,47 +62,71 @@
     {% else %}<span class="mudo">→</span>{% endif %}
   </p>
 
-  <p><strong>Média de carga por treino</strong> <span class="mudo">(últimos {{ e.barras | length }} treino(s) deste exercício)</span></p>
-  <div class="grafico" id="grafico-ex-{{ loop.index }}" style="display:flex;align-items:stretch;gap:6px;height:150px;"></div>
-  <div class="grafico-rotulos" id="rotulos-ex-{{ loop.index }}" style="display:flex;gap:6px;"></div>
-  <script type="application/json" data-grafico="ex-{{ loop.index }}">{{ e.barras | tojson }}</script>
+  <p><strong>Peso por dia</strong> <span class="mudo">(horizontal: dia do treino; vertical: carga média em kg &middot; últimos {{ e.pontos | length }} treino(s))</span></p>
+  <svg id="grafico-ex-{{ loop.index }}" viewBox="0 0 600 240" role="img" style="width:100%;height:auto;display:block;"></svg>
+  <script type="application/json" data-grafico="ex-{{ loop.index }}">{{ e.pontos | tojson }}</script>
 </div>
 {% endfor %}
 
 <script>
   (function () {
+    var NS = 'http://www.w3.org/2000/svg';
     var blocos = document.querySelectorAll('script[type="application/json"][data-grafico]');
+
+    function el(tag, attrs, texto) {
+      var n = document.createElementNS(NS, tag);
+      for (var k in attrs) n.setAttribute(k, attrs[k]);
+      if (texto !== undefined) n.textContent = texto;
+      return n;
+    }
+
+    function fmt(v) {
+      return Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+    }
+
     for (var i = 0; i < blocos.length; i++) {
       var bloco = blocos[i];
-      var barras = JSON.parse(bloco.textContent);
-      var alvo = bloco.getAttribute('data-grafico');
-      var colunas = document.getElementById('grafico-' + alvo);
-      var rotulos = document.getElementById('rotulos-' + alvo);
-      if (!colunas || !rotulos) continue;
-      for (var j = 0; j < barras.length; j++) {
-        var b = barras[j];
+      var pontos = JSON.parse(bloco.textContent);
+      var svg = document.getElementById('grafico-' + bloco.getAttribute('data-grafico'));
+      if (!svg || !pontos.length) continue;
 
-        var coluna = document.createElement('div');
-        coluna.style.cssText = 'flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;';
+      var W = 600, H = 240, L = 52, R = 16, T = 18, B = 34;
+      var largura = W - L - R, altura = H - T - B;
 
-        var valor = document.createElement('span');
-        valor.className = 'mudo';
-        valor.style.cssText = 'font-size:11px;';
-        valor.textContent = b.valor;
+      var ts = pontos.map(function (p) { return p.t; });
+      var ps = pontos.map(function (p) { return p.peso; });
+      var minT = Math.min.apply(null, ts), maxT = Math.max.apply(null, ts);
+      if (maxT === minT) maxT = minT + 1;
+      var minP = Math.min.apply(null, ps), maxP = Math.max.apply(null, ps);
+      if (maxP === minP) { minP -= 2.5; maxP += 2.5; }
+      var margem = (maxP - minP) * 0.15;
+      minP -= margem; maxP += margem;
 
-        var barra = document.createElement('div');
-        barra.style.cssText = 'width:70%;background:#2563eb;border-radius:6px 6px 0 0;min-height:4px;';
-        barra.style.height = b.altura + '%';
+      function x(t) { return L + (t - minT) / (maxT - minT) * largura; }
+      function y(v) { return T + (1 - (v - minP) / (maxP - minP)) * altura; }
 
-        coluna.appendChild(valor);
-        coluna.appendChild(barra);
-        colunas.appendChild(coluna);
+      // Grade e rotulos do eixo Y (peso)
+      var ticksY = [minP + margem, (minP + maxP) / 2, maxP - margem];
+      for (var j = 0; j < ticksY.length; j++) {
+        var vy = y(ticksY[j]);
+        svg.appendChild(el('line', { x1: L, x2: W - R, y1: vy, y2: vy, stroke: '#e5e7eb', 'stroke-width': 1 }));
+        svg.appendChild(el('text', { x: L - 8, y: vy + 3, 'text-anchor': 'end', 'font-size': 10, fill: '#6b7280' }, fmt(ticksY[j]) + ' kg'));
+      }
 
-        var rotulo = document.createElement('span');
-        rotulo.className = 'mudo';
-        rotulo.style.cssText = 'flex:1;text-align:center;font-size:11px;';
-        rotulo.textContent = b.data;
-        rotulos.appendChild(rotulo);
+      // Eixo X (dias)
+      svg.appendChild(el('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: '#9ca3af', 'stroke-width': 1 }));
+
+      // Linha, pontos e rotulos
+      var coord = [];
+      for (var j = 0; j < pontos.length; j++) {
+        var px = x(pontos[j].t), py = y(pontos[j].peso);
+        coord.push(px.toFixed(1) + ',' + py.toFixed(1));
+        svg.appendChild(el('text', { x: px, y: py - 9, 'text-anchor': 'middle', 'font-size': 10, fill: '#111827', 'font-weight': 600 }, pontos[j].peso_fmt));
+        svg.appendChild(el('circle', { cx: px, cy: py, r: 4, fill: '#2563eb' }));
+        svg.appendChild(el('text', { x: px, y: H - B + 15, 'text-anchor': 'middle', 'font-size': 10, fill: '#6b7280' }, pontos[j].rotulo));
+      }
+      if (coord.length > 1) {
+        svg.appendChild(el('polyline', { points: coord.join(' '), fill: 'none', stroke: '#2563eb', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
       }
     }
   })();

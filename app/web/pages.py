@@ -1,4 +1,7 @@
 ﻿import httpx
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -127,6 +130,256 @@ async def pagina_painel(request: Request):
         request,
         "painel.html",
         {"usuario": usuario, "assinatura": assinatura, "fichas": fichas, "erro_fichas": erro_fichas},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Progressao — grafico: peso no eixo Y, dia no eixo X
+# ---------------------------------------------------------------------------
+FUSO = timedelta(hours=-3)  # horarios gravados em UTC; exibimos em UTC-3 (Brasil)
+MAX_PONTOS = 12  # treinos exibidos no grafico de cada exercicio
+
+
+def _fmt_peso(valor) -> str:
+    try:
+        v = float(valor)
+    except (TypeError, ValueError):
+        return "—"
+    if v == 0:
+        return "0"
+    if v == int(v):
+        return f"{int(v):,}".replace(",", ".")
+    inteiro, decimal = f"{v:.1f}".split(".")
+    return f"{f'{int(inteiro):,}'.replace(',', '.')},{decimal}"
+
+
+def _fmt_pct(delta: float) -> str:
+    sinal = "+" if delta >= 0 else "−"
+    return f"{sinal}{abs(delta):.1f}".replace(".", ",") + "%"
+
+
+def _data_curta(iso: str) -> str:
+    try:
+        return (datetime.fromisoformat(iso) + FUSO).strftime("%d/%m")
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _monta_progressao(sessoes_raw: list) -> list:
+    agora = datetime.utcnow()
+    inicio_30 = agora - timedelta(days=30)
+    inicio_60 = agora - timedelta(days=60)
+
+    acc: dict = {}
+    # A API devolve da sessao mais recente para a mais antiga; percorremos ao contrario
+    # para que cada exercicio acumule os treinos em ordem cronologica.
+    for sessao in reversed(sessoes_raw):
+        if not isinstance(sessao, dict):
+            continue
+        try:
+            dt = datetime.fromisoformat(sessao.get("startedAt") or "")
+        except (TypeError, ValueError):
+            continue
+        data = _data_curta(sessao.get("startedAt") or "")
+
+        por_exercicio: dict = {}
+        for st in sessao.get("sets") or []:
+            if not isinstance(st, dict):
+                continue
+            nome = (st.get("exerciseName") or "").strip() or "Exercício"
+            try:
+                peso = float(st.get("weight") or 0)
+            except (TypeError, ValueError):
+                continue
+            por_exercicio.setdefault(nome, []).append(peso)
+            grupo = (st.get("muscleGroup") or "").strip() or "—"
+
+        for nome, pesos in por_exercicio.items():
+            e = acc.setdefault(nome, {"nome": nome, "grupo": grupo, "pesos": [], "treinos": [], "p30": [], "pant": []})
+            e["pesos"].extend(pesos)
+            e["treinos"].append({"media": sum(pesos) / len(pesos), "data": data, "dt": dt})
+            if dt >= inicio_30:
+                e["p30"].extend(pesos)
+            elif dt >= inicio_60:
+                e["pant"].extend(pesos)
+
+    exercicios = []
+    for e in acc.values():
+        treinos = e["treinos"]
+        ultima = treinos[-1]["media"]
+        anterior = treinos[-2]["media"] if len(treinos) >= 2 else None
+        if anterior is None or abs(ultima - anterior) < 0.05:
+            tend = "flat"
+        else:
+            tend = "up" if ultima > anterior else "down"
+
+        m30 = sum(e["p30"]) / len(e["p30"]) if e["p30"] else None
+        mant = sum(e["pant"]) / len(e["pant"]) if e["pant"] else None
+        delta = ((m30 - mant) / mant * 100) if (m30 is not None and mant) else None
+
+        # Pontos do grafico: um por treino — dia no eixo X, peso medio no eixo Y.
+        visiveis = treinos[-MAX_PONTOS:]
+        pontos = [{
+            "t": int(t["dt"].replace(tzinfo=timezone.utc).timestamp() * 1000),
+            "rotulo": t["data"],
+            "peso": round(t["media"], 2),
+            "peso_fmt": _fmt_peso(t["media"]),
+        } for t in visiveis]
+
+        exercicios.append({
+            "nome": e["nome"],
+            "grupo": e["grupo"],
+            "n_treinos": len(treinos),
+            "n_series": len(e["pesos"]),
+            "media_geral_fmt": _fmt_peso(sum(e["pesos"]) / len(e["pesos"])),
+            "pico_fmt": _fmt_peso(max(t["media"] for t in treinos)),
+            "ultima_fmt": _fmt_peso(ultima),
+            "tend": tend,
+            "m30_fmt": _fmt_peso(m30) if m30 is not None else "—",
+            "mant_fmt": _fmt_peso(mant) if mant is not None else "—",
+            "delta_fmt": _fmt_pct(delta) if delta is not None else "—",
+            "delta_dir": ("up" if delta > 0 else ("down" if delta < 0 else "flat")) if delta is not None else "flat",
+            "pontos": pontos,
+        })
+
+    exercicios.sort(key=lambda x: (-x["n_treinos"], -x["n_series"]))
+    return exercicios
+
+
+@router.get("/progressao")
+async def pagina_progressao(request: Request):
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+
+    falhou = False
+    sessoes_raw: list = []
+    try:
+        resp = await chamar_api("GET", "/sessions", token=token)
+    except Exception:
+        falhou = True
+    else:
+        if resp.status_code == 200 and isinstance(resp.json(), list):
+            sessoes_raw = resp.json()
+        else:
+            falhou = True
+
+    exercicios = _monta_progressao(sessoes_raw)
+    return templates.TemplateResponse(
+        request, "progressao.html",
+        {"usuario": usuario, "exercicios": exercicios, "falhou": falhou},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Gerenciar usuarios (ADMIN)
+# ---------------------------------------------------------------------------
+PAPEIS = ("ALUNO", "PROFESSOR", "ADMIN")
+
+MSG_OK = {
+    "set_role": "Papel alterado.",
+    "reset_password": "Senha redefinida.",
+    "activate": "Conta ativada.",
+    "deactivate": "Conta desativada.",
+    "regenerate_code": "Novo código de professor gerado.",
+    "toggle_code": "Situação do código atualizada.",
+}
+
+
+@router.get("/admin/usuarios")
+async def pagina_admin_usuarios(
+    request: Request,
+    ok: str = "",
+    erro: str = "",
+    busca: str = "",
+    papel: str = "",
+    status: str = "",
+):
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    if usuario.get("role") != "ADMIN":
+        return RedirectResponse("/painel", status_code=303)
+
+    params: dict = {}
+    if busca.strip():
+        params["search"] = busca.strip()
+    if papel in PAPEIS:
+        params["role"] = papel
+    if status in ("ACTIVE", "INACTIVE"):
+        params["status"] = status
+
+    falhou = False
+    usuarios: list = []
+    try:
+        resp = await chamar_api("GET", "/admin/users", token=token, params=params)
+    except Exception:
+        falhou = True
+    else:
+        if resp.status_code == 200 and isinstance(resp.json(), list):
+            usuarios = resp.json()
+        else:
+            falhou = True
+
+    return templates.TemplateResponse(
+        request, "usuarios.html",
+        {"usuario": usuario, "usuarios": usuarios, "falhou": falhou, "papeis": PAPEIS,
+         "ok": ok, "erro": erro, "busca": busca, "papel_f": papel, "status_f": status},
+    )
+
+
+@router.post("/admin/usuarios/{user_id}/acao")
+async def acao_admin_usuarios(
+    request: Request,
+    user_id: str,
+    acao: str = Form(""),
+    novo_papel: str = Form(""),
+    nova_senha: str = Form(""),
+):
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    if usuario.get("role") != "ADMIN":
+        return RedirectResponse("/painel", status_code=303)
+
+    if acao == "set_role":
+        if novo_papel not in PAPEIS:
+            return RedirectResponse("/admin/usuarios?erro=" + quote("Papel inválido."), status_code=303)
+        corpo = {"action": "set_role", "new_role": novo_papel}
+    elif acao == "reset_password":
+        if len(nova_senha) < 6:
+            return RedirectResponse(
+                "/admin/usuarios?erro=" + quote("A nova senha deve ter pelo menos 6 caracteres."),
+                status_code=303,
+            )
+        corpo = {"action": "reset_password", "new_password": nova_senha}
+    elif acao in ("activate", "deactivate", "regenerate_code", "toggle_code"):
+        corpo = {"action": acao}
+    else:
+        return RedirectResponse("/admin/usuarios?erro=" + quote("Ação inválida."), status_code=303)
+
+    try:
+        resp = await chamar_api("PATCH", f"/admin/users/{user_id}", token=token, json=corpo)
+    except Exception:
+        return RedirectResponse(
+            "/admin/usuarios?erro=" + quote("Servidor indisponível. Verifique o uvicorn na porta 8000."),
+            status_code=303,
+        )
+
+    if resp.status_code == 200:
+        return RedirectResponse(f"/admin/usuarios?ok={quote(MSG_OK.get(acao, 'Feito.'))}", status_code=303)
+    return RedirectResponse(
+        "/admin/usuarios?erro=" + quote(detalhe_do_erro(resp, "Não foi possível concluir a ação.")),
+        status_code=303,
     )
 
 

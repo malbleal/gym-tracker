@@ -30,7 +30,7 @@
 
     <div id="bloco-descanso" class="centro-col oculto">
       <div class="timer-circle"><span id="tempo">0</span></div>
-      <p class="mudo">Descanse...</p>
+      <p class="mudo">Desanse...</p>
       <button type="button" id="btn-pular" class="btn btn-fantasma">Pular descanso</button>
     </div>
   </div>
@@ -51,6 +51,7 @@
   const TREINO = JSON.parse(document.getElementById('dados-treino').textContent);
   const exercicios = TREINO.exercicios;
   let exIdx = 0, serieAtual = 1, registros = [], timer = null;
+  let finalizando = false, ultimoClique = 0;
   const inicio = Date.now();
   const $ = (id) => document.getElementById(id);
 
@@ -121,6 +122,11 @@
   }
 
   function concluirSerie() {
+    if (finalizando) return;
+    const agora = Date.now();
+    if (agora - ultimoClique < 400) return; // ignora duplo clique
+    ultimoClique = agora;
+
     const ex = exercicios[exIdx];
     const carga = parseFloat($('carga').value) || 0;
     const reps = parseInt($('reps').value, 10) || 1;
@@ -142,9 +148,15 @@
   }
 
   function terminar() {
+    if (finalizando) return; // o treino so pode ser salvo uma vez
+    finalizando = true;
     pararDescanso();
     $('campo-cargas').value = JSON.stringify(registros);
     $('campo-duracao').value = String(minutos());
+    const b = $('btn-concluir');
+    b.disabled = true;
+    b.textContent = 'Salvando treino...';
+    $('btn-pular').disabled = true;
     $('form-finalizar').submit();
   }
 
