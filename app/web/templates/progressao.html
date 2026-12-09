@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block titulo %}Progressão &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina">
+  <h1>Progressão</h1>
+  <p class="mudo">Evolução das suas cargas: média de peso por treino em cada exercício.</p>
+</div>
+
+{% if falhou %}<div class="alerta-erro">Não foi possível carregar a progressão. Verifique o uvicorn.</div>{% endif %}
+
+{% if not exercicios and not falhou %}
+<div class="vazio">
+  <p><strong>Sem dados de treino ainda.</strong></p>
+  <p class="mudo">Finalize um treino para começar a acompanhar sua evolução aqui.</p>
+  <a href="/treinos" class="btn btn-primario">Ver minhas fichas</a>
+</div>
+{% else %}
+
+<div class="cartao">
+  <h3>Comparação de períodos</h3>
+  <p class="mudo">Média de carga por exercício nos últimos 30 dias versus os 30 dias anteriores.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Exercício</th>
+        <th>Grupo</th>
+        <th>Últimos 30 dias</th>
+        <th>30 dias anteriores</th>
+        <th>Evolução</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in exercicios %}
+      <tr>
+        <td><a href="#ex-{{ loop.index }}">{{ e.nome }}</a></td>
+        <td>{{ e.grupo }}</td>
+        <td>{{ e.m30_fmt }} kg</td>
+        <td>{{ e.mant_fmt }} kg</td>
+        <td>
+          {% if e.delta_dir == 'up' %}<span style="color:#1a7f37;font-weight:700;">{{ e.delta_fmt }} ↑</span>
+          {% elif e.delta_dir == 'down' %}<span style="color:#c62828;font-weight:700;">{{ e.delta_fmt }} ↓</span>
+          {% else %}<span class="mudo">{{ e.delta_fmt }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% for e in exercicios %}
+<div class="cartao" id="ex-{{ loop.index }}">
+  <div class="linha-entre">
+    <h3>{{ e.nome }}</h3>
+    <span class="badge">{{ e.grupo }}</span>
+  </div>
+  <p class="mudo">
+    {{ e.n_treinos }} treino(s) &middot; {{ e.n_series }} série(s) &middot;
+    média geral {{ e.media_geral_fmt }} kg &middot; pico {{ e.pico_fmt }} kg &middot;
+    última média {{ e.ultima_fmt }} kg
+    {% if e.tend == 'up' %}<span style="color:#1a7f37;font-weight:700;">↑</span>
+    {% elif e.tend == 'down' %}<span style="color:#c62828;font-weight:700;">↓</span>
+    {% else %}<span class="mudo">→</span>{% endif %}
+  </p>
+
+  <p><strong>Média de carga por treino</strong> <span class="mudo">(últimos {{ e.barras | length }} treino(s) deste exercício)</span></p>
+  <div class="grafico" id="grafico-ex-{{ loop.index }}" style="display:flex;align-items:stretch;gap:6px;height:150px;"></div>
+  <div class="grafico-rotulos" id="rotulos-ex-{{ loop.index }}" style="display:flex;gap:6px;"></div>
+  <script type="application/json" data-grafico="ex-{{ loop.index }}">{{ e.barras | tojson }}</script>
+</div>
+{% endfor %}
+
+<script>
+  (function () {
+    var blocos = document.querySelectorAll('script[type="application/json"][data-grafico]');
+    for (var i = 0; i < blocos.length; i++) {
+      var bloco = blocos[i];
+      var barras = JSON.parse(bloco.textContent);
+      var alvo = bloco.getAttribute('data-grafico');
+      var colunas = document.getElementById('grafico-' + alvo);
+      var rotulos = document.getElementById('rotulos-' + alvo);
+      if (!colunas || !rotulos) continue;
+      for (var j = 0; j < barras.length; j++) {
+        var b = barras[j];
+
+        var coluna = document.createElement('div');
+        coluna.style.cssText = 'flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;';
+
+        var valor = document.createElement('span');
+        valor.className = 'mudo';
+        valor.style.cssText = 'font-size:11px;';
+        valor.textContent = b.valor;
+
+        var barra = document.createElement('div');
+        barra.style.cssText = 'width:70%;background:#2563eb;border-radius:6px 6px 0 0;min-height:4px;';
+        barra.style.height = b.altura + '%';
+
+        coluna.appendChild(valor);
+        coluna.appendChild(barra);
+        colunas.appendChild(coluna);
+
+        var rotulo = document.createElement('span');
+        rotulo.className = 'mudo';
+        rotulo.style.cssText = 'flex:1;text-align:center;font-size:11px;';
+        rotulo.textContent = b.data;
+        rotulos.appendChild(rotulo);
+      }
+    }
+  })();
+</script>
+
+{% endif %}
+{% endblock %}

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.security import hash_password
 from app.models import AccountStatus, Role, User, WorkoutPlan, WorkoutPlanExercise
 from app.routers.workouts import serialize_plan
 from app.schemas.users import AdminActionIn, ProfessorLinkIn
@@ -218,8 +219,10 @@ def admin_user_action(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
 
     action = payload.action
-    # Uma conta ADMIN não pode ser rebaixada nem desativada por ninguém
-    if target.role == Role.ADMIN and action in ("promote", "demote", "activate", "deactivate"):
+    # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel ou senha alterados
+    if target.role == Role.ADMIN and action in (
+        "promote", "demote", "activate", "deactivate", "set_role", "reset_password",
+    ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não é permitido alterar uma conta ADMIN.")
 
     if action == "promote":
@@ -247,6 +250,22 @@ def admin_user_action(
         if target.role != Role.PROFESSOR:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Apenas professores possuem código.")
         target.teacher_code_active = not target.teacher_code_active
+    elif action == "set_role":
+        if payload.new_role not in ("ALUNO", "PROFESSOR", "ADMIN"):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Papel inválido.")
+        novo = Role[payload.new_role]
+        if novo != target.role:
+            target.role = novo
+            if novo == Role.PROFESSOR:
+                target.teacher_code = target.teacher_code or generate_teacher_code(db)
+                target.teacher_code_active = True
+            elif novo == Role.ALUNO:
+                target.teacher_code_active = False
+    elif action == "reset_password":
+        nova = payload.new_password or ""
+        if len(nova) < 6:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "A nova senha deve ter pelo menos 6 caracteres.")
+        target.password_hash = hash_password(nova)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ação inválida")
 

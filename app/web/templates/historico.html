@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block titulo %}Histórico & Progresso &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina linha-entre">
+  <div>
+    <h1>Histórico &amp; Progresso</h1>
+    <p class="mudo">Tudo que você registrou nos seus treinos, com a evolução por exercício.</p>
+  </div>
+</div>
+
+{% if falhou %}<div class="alerta-erro">Não foi possível carregar o histórico. Verifique o uvicorn.</div>{% endif %}
+
+{% if not sessoes and not falhou %}
+<div class="vazio">
+  <p><strong>Nenhum treino registrado ainda.</strong></p>
+  <p class="mudo">Quando você finalizar um treino, ele aparece aqui com séries, carga e progresso.</p>
+  <a href="/treinos" class="btn btn-primario">Ver minhas fichas</a>
+</div>
+{% else %}
+
+<div class="cartao">
+  <h3>Progresso por exercício</h3>
+  {% if exercicios %}
+  <table>
+    <thead>
+      <tr>
+        <th>Exercício</th>
+        <th>Grupo</th>
+        <th>Séries</th>
+        <th>Maior carga</th>
+        <th>Tendência</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in exercicios %}
+      <tr>
+        <td>{{ e.nome }}</td>
+        <td>{{ e.grupo }}</td>
+        <td>{{ e.series }}</td>
+        <td>{{ e.maior_fmt }}</td>
+        <td>
+          {% if e.tend == 'up' %}<span style="color:#1a7f37;font-weight:700;">↑</span>
+          {% elif e.tend == 'down' %}<span style="color:#c62828;font-weight:700;">↓</span>
+          {% else %}<span class="mudo">→</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="mudo">Sem séries registradas ainda.</p>
+  {% endif %}
+</div>
+
+<div class="cartao">
+  <h3>Últimos treinos</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Ficha</th>
+        <th>Séries</th>
+        <th>Duração</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in sessoes %}
+      <tr>
+        <td>{{ f.data }}</td>
+        <td>{{ f.ficha }}</td>
+        <td>{{ f.series }}</td>
+        <td>{{ f.duracao }}</td>
+        <td>
+          {% if f.sets %}
+          <details>
+            <summary class="mudo">Ver séries</summary>
+            <div class="log-series">
+              {% for st in f.sets %}
+              <div class="log-serie">
+                <span class="mudo">{{ st.nome }} — S{{ st.numero }}</span>
+                <span>{{ st.peso_fmt }}kg × {{ st.reps }}</span>
+              </div>
+              {% endfor %}
+            </div>
+          </details>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% endif %}
+{% endblock %}

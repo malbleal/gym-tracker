@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar ficha' if modo == 'editar' else 'Nova ficha' }} &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina linha-entre">
+  <div>
+    <h1>{{ 'Editar ficha' if modo == 'editar' else 'Nova ficha' }}</h1>
+    <p class="mudo">{{ 'Ajuste o nome, as observações e os exercícios da ficha.' if modo == 'editar' else 'Monte a ficha escolhendo exercícios, séries, repetições e carga.' }}</p>
+  </div>
+  <a href="/treinos" class="btn btn-fantasma">Cancelar</a>
+</div>
+
+{% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+
+<form method="post"
+      action="{{ ('/treinos/' ~ id_ficha ~ '/editar') if modo == 'editar' else '/treinos/nova' }}"
+      class="formulario" id="form-ficha">
+
+  <div class="cartao" style="display:flex;flex-direction:column;gap:14px;">
+    <label>Nome da ficha
+      <input type="text" name="nome" required value="{{ nome }}" placeholder="Ex.: Hipertrofia — Treino A">
+    </label>
+
+    {% if modo == 'nova' and usuario.get('role') != 'ALUNO' %}
+    <label>Para quem
+      <select name="aluno">
+        <option value="">Para mim ({{ usuario.get('name') or usuario.email }})</option>
+        {% for a in alunos %}
+        <option value="{{ a.id }}" {% if a.id == aluno_id %}selected{% endif %}>{{ a.nome }} ({{ a.email }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+
+    <label>Observações (opcional)
+      <textarea name="notas" rows="2" placeholder="Ex.: foco em peito e tríceps, 3x na semana">{{ notas }}</textarea>
+    </label>
+  </div>
+
+  <div class="cartao">
+    <div class="linha-entre" style="margin-bottom:8px;">
+      <h3 style="margin:0;">Exercícios da ficha</h3>
+      <button type="button" id="btn-add-linha" class="btn btn-fantasma btn-pequeno">+ Adicionar exercício</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:45%;">Exercício</th>
+          <th style="width:14%;">Séries</th>
+          <th style="width:14%;">Repetições</th>
+          <th style="width:14%;">Carga (kg)</th>
+          <th style="width:8%;"></th>
+        </tr>
+      </thead>
+      <tbody id="corpo-linhas">
+        {% for it in itens_ficha %}
+        <tr>
+          <td>
+            <select name="ex_id" required>
+              <option value="">Selecione…</option>
+              {% for e in exercicios %}
+              <option value="{{ e.id }}" {% if e.id == it.exerciseId %}selected{% endif %}>{{ e.nome }}{% if e.arquivado %} (arquivado){% endif %} &middot; {{ e.grupo }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td><input type="number" name="ex_sets" min="1" max="30" value="{{ it.sets }}"></td>
+          <td><input type="number" name="ex_reps" min="0" max="100" value="{{ it.reps }}"></td>
+          <td><input type="number" name="ex_weight" min="0" step="0.5" value="{{ it.weight }}"></td>
+          <td><button type="button" class="btn btn-perigo btn-pequeno btn-remover" title="Remover">&times;</button></td>
+        </tr>
+        {% endfor %}
+        {% if not itens_ficha %}
+        <tr>
+          <td>
+            <select name="ex_id" required>
+              <option value="">Selecione…</option>
+              {% for e in exercicios %}
+              <option value="{{ e.id }}">{{ e.nome }} &middot; {{ e.grupo }}</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td><input type="number" name="ex_sets" min="1" max="30" value="3"></td>
+          <td><input type="number" name="ex_reps" min="0" max="100" value="12"></td>
+          <td><input type="number" name="ex_weight" min="0" step="0.5" value="0"></td>
+          <td><button type="button" class="btn btn-perigo btn-pequeno btn-remover" title="Remover">&times;</button></td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+    <p class="mudo" style="margin-top:8px;">Carga 0 = sem carga definida (peso do corpo ou máquina livre).</p>
+  </div>
+
+  <button type="submit" class="btn btn-primario btn-largo">Salvar ficha</button>
+</form>
+
+<template id="tpl-linha">
+  <tr>
+    <td>
+      <select name="ex_id" required>
+        <option value="">Selecione…</option>
+        {% for e in exercicios %}
+        <option value="{{ e.id }}">{{ e.nome }}{% if e.arquivado %} (arquivado){% endif %} &middot; {{ e.grupo }}</option>
+        {% endfor %}
+      </select>
+    </td>
+    <td><input type="number" name="ex_sets" min="1" max="30" value="3"></td>
+    <td><input type="number" name="ex_reps" min="0" max="100" value="12"></td>
+    <td><input type="number" name="ex_weight" min="0" step="0.5" value="0"></td>
+    <td><button type="button" class="btn btn-perigo btn-pequeno btn-remover" title="Remover">&times;</button></td>
+  </tr>
+</template>
+
+<script>
+(function () {
+  var corpo = document.getElementById("corpo-linhas");
+  var tpl = document.getElementById("tpl-linha");
+  document.getElementById("btn-add-linha").addEventListener("click", function () {
+    corpo.appendChild(tpl.content.cloneNode(true));
+  });
+  corpo.addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".btn-remover");
+    if (!btn) return;
+    var linha = btn.closest("tr");
+    if (corpo.getElementsByTagName("tr").length > 1) {
+      linha.remove();
+    } else {
+      alert("A ficha precisa de pelo menos um exercício.");
+    }
+  });
+})();
+</script>
+{% endblock %}

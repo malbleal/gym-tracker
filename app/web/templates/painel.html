@@ -34,17 +34,18 @@
 {% elif fichas %}
   <div class="grade">
     {% for ficha in fichas %}
-    <div class="cartao cartao-ficha">
+    <a class="cartao cartao-ficha" href="/treinos/{{ ficha.get('id') }}" title="Abrir ficha"
+       style="text-decoration:none;color:inherit;display:block;">
       <h3>{{ ficha.get('name') or 'Ficha sem nome' }}</h3>
       <p class="mudo">{{ ficha.get('exercises', []) | length }} exercícios &middot; {{ ficha.get('_count', {}).get('sessions', 0) }} sessões registradas</p>
       <p class="mudo">Criada em {{ (ficha.get('createdAt') or '')[:10] }}</p>
-    </div>
+    </a>
     {% endfor %}
   </div>
 {% else %}
   <div class="vazio">
     <p><strong>Nenhuma ficha por aqui ainda.</strong></p>
-    <p class="mudo">A criação e execução de fichas chega no lote de Treinos.</p>
+    <p class="mudo">Crie e gerencie suas fichas na aba <a href="/treinos">Treinos</a>.</p>
   </div>
 {% endif %}
 {% endblock %}

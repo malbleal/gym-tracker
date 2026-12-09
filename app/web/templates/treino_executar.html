@@ -41,20 +41,14 @@
   </div>
 </div>
 
-<div id="tela-fim" class="tela-fim oculto">
-  <div class="trofeu">🏆</div>
-  <h1>Treino concluído!</h1>
-  <p class="mudo" id="resumo-fim"></p>
-  <form method="post" action="/treinos/{{ id_ficha }}/finalizar" id="form-finalizar" class="form-fim formulario">
-    <input type="hidden" name="cargas" id="campo-cargas" value="[]">
-    <input type="hidden" name="duracao" id="campo-duracao" value="1">
-    <button type="submit" class="btn btn-primario btn-largo">Salvar no histórico</button>
-    <a href="/treinos/{{ id_ficha }}" class="btn btn-fantasma btn-largo">Descartar</a>
-  </form>
-</div>
+<form method="post" action="/treinos/{{ id_ficha }}/finalizar" id="form-finalizar">
+  <input type="hidden" name="cargas" id="campo-cargas" value="[]">
+  <input type="hidden" name="duracao" id="campo-duracao" value="1">
+</form>
 
+<script id="dados-treino" type="application/json">{{ dados | tojson }}</script>
 <script>
-  const TREINO = {{ dados | tojson }};
+  const TREINO = JSON.parse(document.getElementById('dados-treino').textContent);
   const exercicios = TREINO.exercicios;
   let exIdx = 0, serieAtual = 1, registros = [], timer = null;
   const inicio = Date.now();
@@ -149,17 +143,13 @@
 
   function terminar() {
     pararDescanso();
-    $('tela-treino').classList.add('oculto');
-    $('tela-fim').classList.remove('oculto');
-    $('resumo-fim').textContent = TREINO.nome + ' — ' + registros.length + ' séries completadas em ~' + minutos() + ' min';
+    $('campo-cargas').value = JSON.stringify(registros);
+    $('campo-duracao').value = String(minutos());
+    $('form-finalizar').submit();
   }
 
   $('btn-concluir').addEventListener('click', concluirSerie);
   $('btn-pular').addEventListener('click', pararDescanso);
-  $('form-finalizar').addEventListener('submit', function () {
-    $('campo-cargas').value = JSON.stringify(registros);
-    $('campo-duracao').value = String(minutos());
-  });
 
   entrarNoExercicio(0);
 </script>

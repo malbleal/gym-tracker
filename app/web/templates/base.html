@@ -15,7 +15,12 @@
     <div class="topo-links">
       <a href="/painel" class="{{ 'ativo' if request.url.path == '/painel' else '' }}">Painel</a>
       <a href="/treinos" class="{{ 'ativo' if request.url.path.startswith('/treinos') else '' }}">Treinos</a>
+      <a href="/historico" class="{{ 'ativo' if request.url.path.startswith('/historico') else '' }}">Histórico</a>
+      <a href="/progressao" class="{{ 'ativo' if request.url.path.startswith('/progressao') else '' }}">Progressão</a>
       <a href="/exercicios" class="{{ 'ativo' if request.url.path.startswith('/exercicios') else '' }}">Exercícios</a>
+      {% if usuario.get('role') == 'ADMIN' %}
+      <a href="/admin/usuarios" class="{{ 'ativo' if request.url.path.startswith('/admin/usuarios') else '' }}">Usuários</a>
+      {% endif %}
     </div>
     <div class="topo-usuario">
       <span>{{ usuario.get('name') or usuario.email }}{% if usuario.get('role') %} &middot; {{ usuario.get('role') }}{% endif %}</span>

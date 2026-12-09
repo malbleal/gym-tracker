@@ -6,6 +6,7 @@
     <h1>Fichas de Treino</h1>
     <p class="mudo">Abra uma ficha para ver os exercícios e iniciar o treino.</p>
   </div>
+  <a href="/treinos/nova" class="btn btn-primario">+ Nova ficha</a>
 </div>
 
 {% if ok %}<div class="alerta-ok">{{ ok }}</div>{% endif %}
@@ -29,7 +30,8 @@
     <p class="mudo">{{ f.qtd }} exercício{{ 's' if f.qtd != 1 else '' }}</p>
     <div class="acoes-linha">
       <a class="btn btn-primario btn-pequeno" href="/treinos/{{ f.id }}">Ver ficha</a>
-      {% if f.pode_excluir %}
+      {% if f.pode_gerenciar %}
+      <a class="btn btn-fantasma btn-pequeno" href="/treinos/{{ f.id }}/editar">Editar</a>
       <form method="post" action="/treinos/{{ f.id }}/excluir" class="inline"
             onsubmit="return confirm('Excluir esta ficha? As sessões já registradas dela também serão excluídas.')">
         <button type="submit" class="btn btn-perigo btn-pequeno">Excluir</button>
@@ -42,7 +44,7 @@
 {% elif not falhou %}
 <div class="vazio">
   <p><strong>Nenhuma ficha por aqui ainda.</strong></p>
-  <p class="mudo">As fichas criadas por você ou pelo seu professor aparecem nesta lista.</p>
+  <p class="mudo">Crie a primeira ficha com o botão “+ Nova ficha”, ou aguarde seu professor montar uma para você.</p>
 </div>
 {% endif %}
 {% endblock %}
