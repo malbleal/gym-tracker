@@ -2,11 +2,27 @@
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
+# O pydantic le o .env para dentro do objeto Settings, mas NAO exporta para o
+# os.environ. As linhas abaixo exportam, para o os.getenv("DEFAULT_USER_PASSWORD")
+# enxergar a senha padrao.
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:  # fallback: le o .env da raiz manualmente
+    from pathlib import Path
+    _env_arq = Path(".env")
+    if _env_arq.exists():
+        for _linha in _env_arq.read_text(encoding="utf-8-sig").splitlines():
+            _linha = _linha.strip()
+            if _linha and not _linha.startswith("#") and "=" in _linha:
+                _chave, _, _valor = _linha.partition("=")
+                os.environ.setdefault(_chave.strip(), _valor.strip().strip('"').strip("'"))
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.web.deps import (
-    BASE_DIR,  # reexportado: o gancho em app/main.py importa BASE_DIR daqui
+    BASE_DIR,
     COOKIE_MAX_AGE,
     COOKIE_NAME,
     chamar_api,
@@ -80,14 +96,17 @@ async def fazer_cadastro(
     phone: str = Form(""),
     password: str = Form(""),
     password2: str = Form(""),
+    codigo_professor: str = Form(""),
 ):
     valores = {
         "fullName": fullName.strip(),
         "email": email.strip().lower(),
         "cpf": cpf.strip(),
         "phone": phone.strip(),
+        "codigo_professor": codigo_professor.strip().upper(),
     }
-    if not all(valores.values()) or not password:
+    obrigatorios = {k: v for k, v in valores.items() if k != "codigo_professor"}
+    if not all(obrigatorios.values()) or not password:
         return _cadastro_com_erro(request, "Preencha todos os campos.", valores)
     if password != password2:
         return _cadastro_com_erro(request, "As senhas não conferem.", valores)
@@ -97,11 +116,36 @@ async def fazer_cadastro(
         return _cadastro_com_erro(request, "Servidor indisponível. Verifique o uvicorn na porta 8000.", valores)
     if resp.status_code not in (200, 201):
         return _cadastro_com_erro(request, detalhe_do_erro(resp, "Não foi possível criar a conta."), valores)
+
+    # Vinculo opcional ao professor pelo codigo: logamos a conta recem-criada em segundo
+    # plano so para chamar o /meu-professor. Se o codigo for invalido ou algo falhar,
+    # a conta ja esta criada e o aluno se vincula depois, no Painel.
+    if valores["codigo_professor"]:
+        try:
+            login = await chamar_api(
+                "POST", "/auth/login",
+                json={"email": valores["email"], "password": password},
+            )
+            token_novo = (login.json() or {}).get("access_token") if login.status_code == 200 else None
+            if token_novo:
+                await chamar_api(
+                    "POST", "/meu-professor", token=token_novo,
+                    json={"action": "transfer", "code": valores["codigo_professor"]},
+                )
+        except Exception:
+            pass
+
     return RedirectResponse("/login?criado=1", status_code=303)
 
 
 @router.get("/painel", response_class=HTMLResponse)
-async def pagina_painel(request: Request):
+async def pagina_painel(
+    request: Request,
+    ok: str = "",
+    erro: str = "",
+    vincular: str = "",
+    codigo: str = "",
+):
     token = token_da_requisicao(request)
     if not token:
         return RedirectResponse("/login", status_code=303)
@@ -126,11 +170,77 @@ async def pagina_painel(request: Request):
     else:
         erro_fichas = True
 
+    # Vinculo do aluno com o professor (cartao "Meu professor")
+    vinculo: dict = {}
+    if usuario.get("role") == "ALUNO":
+        resp = await chamar_api("GET", "/meu-professor", token=token)
+        if resp.status_code == 200 and isinstance(resp.json(), dict):
+            vinculo = resp.json()
+
     return templates.TemplateResponse(
         request,
         "painel.html",
-        {"usuario": usuario, "assinatura": assinatura, "fichas": fichas, "erro_fichas": erro_fichas},
+        {
+            "usuario": usuario,
+            "assinatura": assinatura,
+            "fichas": fichas,
+            "erro_fichas": erro_fichas,
+            "vinculo": vinculo,
+            "vincular_nome": vincular,
+            "vincular_codigo": codigo,
+            "ok": ok,
+            "erro": erro,
+        },
     )
+
+
+@router.post("/painel/vinculo")
+async def painel_vinculo(request: Request, codigo: str = Form(""), acao: str = Form("")):
+    """Aluno valida o codigo (passo 1) e confirma o vinculo (passo 2, acao=transfer)."""
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    if usuario.get("role") != "ALUNO":
+        return RedirectResponse("/painel", status_code=303)
+
+    code = (codigo or "").strip().upper()
+    if not code:
+        return RedirectResponse("/painel?erro=" + quote("Informe o código do professor."), status_code=303)
+
+    passo = "transfer" if acao == "transfer" else "validate"
+    try:
+        resp = await chamar_api(
+            "POST", "/meu-professor", token=token,
+            json={"action": passo, "code": code},
+        )
+    except Exception:
+        return RedirectResponse(
+            "/painel?erro=" + quote("Servidor indisponível. Verifique o uvicorn na porta 8000."),
+            status_code=303,
+        )
+
+    if resp.status_code != 200:
+        return RedirectResponse(
+            "/painel?erro=" + quote(detalhe_do_erro(resp, "Não foi possível validar o código.")),
+            status_code=303,
+        )
+
+    try:
+        dados_resp = resp.json()
+    except Exception:
+        dados_resp = {}
+    nome_prof = ((dados_resp or {}).get("teacher") or {}).get("name") or "professor"
+
+    if passo == "validate":
+        # Mostra o nome do professor e pede confirmacao antes de efetivar
+        return RedirectResponse(
+            "/painel?vincular=" + quote(nome_prof) + "&codigo=" + quote(code),
+            status_code=303,
+        )
+    return RedirectResponse("/painel?ok=" + quote(f"Vínculo com {nome_prof} realizado!"), status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -282,7 +392,7 @@ PLANOS = ("FREE", "MONTHLY", "QUARTERLY", "YEARLY")
 
 MSG_OK = {
     "set_role": "Papel alterado.",
-    "reset_password": "Senha redefinida.",
+    "reset_password": "Senha redefinida para a senha padrão do .env.",
     "set_plan": "Plano atualizado.",
     "activate": "Conta ativada.",
     "deactivate": "Conta desativada.",
@@ -332,7 +442,6 @@ async def pagina_admin_usuarios(
     return templates.TemplateResponse(
         request, "usuarios.html",
         {"usuario": usuario, "usuarios": usuarios, "falhou": falhou, "papeis": PAPEIS, "planos": PLANOS,
-         "senha_padrao": os.getenv("DEFAULT_USER_PASSWORD", ""),
          "ok": ok, "erro": erro, "busca": busca, "papel_f": papel, "status_f": status},
     )
 
@@ -343,7 +452,6 @@ async def acao_admin_usuarios(
     user_id: str,
     acao: str = Form(""),
     novo_papel: str = Form(""),
-    nova_senha: str = Form(""),
     periodo: str = Form(""),
 ):
     token = token_da_requisicao(request)
@@ -360,12 +468,12 @@ async def acao_admin_usuarios(
             return RedirectResponse("/admin/usuarios?erro=" + quote("Papel inválido."), status_code=303)
         corpo = {"action": "set_role", "new_role": novo_papel}
     elif acao == "reset_password":
-        # Campo vazio usa a senha padrao do .env (DEFAULT_USER_PASSWORD)
-        senha = nova_senha or os.getenv("DEFAULT_USER_PASSWORD", "")
+        # A senha nova sai sempre do .env (DEFAULT_USER_PASSWORD) — sem digitacao na tela
+        senha = os.getenv("DEFAULT_USER_PASSWORD", "")
         if len(senha) < 6:
             return RedirectResponse(
                 "/admin/usuarios?erro=" + quote(
-                    "A nova senha deve ter pelo menos 6 caracteres (ou defina DEFAULT_USER_PASSWORD no .env)."
+                    "DEFAULT_USER_PASSWORD não definida no .env (mínimo 6 caracteres). Defina-a e reinicie o uvicorn."
                 ),
                 status_code=303,
             )

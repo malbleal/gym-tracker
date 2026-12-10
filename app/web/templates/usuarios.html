@@ -88,10 +88,10 @@
           {% if u.get('role') == 'ADMIN' %}
             <span class="mudo">Conta protegida</span>
           {% else %}
-          <details>
+          <details class="detalhe-gerenciar">
             <summary class="mudo">Gerenciar</summary>
             <div class="formulario apertado">
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
                 <input type="hidden" name="acao" value="set_role">
                 <label class="rotulo-campo">Papel
                   <select name="novo_papel">
@@ -103,7 +103,7 @@
                 <button type="submit" class="btn btn-fantasma btn-pequeno">Salvar papel</button>
               </form>
 
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
                 <input type="hidden" name="acao" value="set_plan">
                 <label class="rotulo-campo">Plano
                   <select name="periodo">
@@ -117,13 +117,10 @@
                         onclick="return confirm('Aplicar este plano à conta? O Pro manual vale até o fim do período escolhido e depois volta ao Free sozinho.');">Aplicar plano</button>
               </form>
 
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;"
+              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao"
                     onsubmit="return confirm('Redefinir a senha desta conta para a senha padrão do .env?');">
                 <input type="hidden" name="acao" value="reset_password">
-                <label class="rotulo-campo">Nova senha
-                  <input type="text" name="nova_senha" value="{{ senha_padrao }}" placeholder="Mínimo 6 caracteres" required>
-                </label>
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Redefinir senha</button>
+                <button type="submit" class="btn btn-fantasma btn-pequeno">Redefinir senha (padrão do .env)</button>
               </form>
 
               {% if u.get('status') == 'INACTIVE' %}
@@ -167,4 +164,19 @@
   <p class="mudo">Ajuste a busca ou os filtros.</p>
 </div>
 {% endif %}
+
+<script>
+  (function () {
+    // Acordeao exclusivo: abrir um "Gerenciar" fecha o que estava aberto.
+    var detalhes = document.querySelectorAll('details.detalhe-gerenciar');
+    for (var i = 0; i < detalhes.length; i++) {
+      detalhes[i].addEventListener('toggle', function () {
+        if (!this.open) return;
+        for (var j = 0; j < detalhes.length; j++) {
+          if (detalhes[j] !== this) detalhes[j].open = false;
+        }
+      });
+    }
+  })();
+</script>
 {% endblock %}

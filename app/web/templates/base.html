@@ -15,15 +15,28 @@
     <div class="topo-links">
       <a href="/painel" {% if request.url.path == '/painel' %}class="ativo"{% endif %}>Painel</a>
       <a href="/treinos" {% if request.url.path.startswith('/treinos') %}class="ativo"{% endif %}>Treinos</a>
-      <a href="/historico" {% if request.url.path.startswith('/historico') %}class="ativo"{% endif %}>Histórico</a>
-      <a href="/progressao" {% if request.url.path.startswith('/progressao') %}class="ativo"{% endif %}>Progressão</a>
-      <a href="/exercicios" {% if request.url.path.startswith('/exercicios') %}class="ativo"{% endif %}>Exercícios</a>
+
+      <div class="menu-item">
+        <button type="button" class="menu-btn{% if request.url.path.startswith('/historico') or request.url.path.startswith('/progressao') or request.url.path.startswith('/exercicios') %} ativo{% endif %}">Progresso <span class="menu-seta">▾</span></button>
+        <div class="menu-lista">
+          <a href="/historico" {% if request.url.path.startswith('/historico') %}class="ativo"{% endif %}>Histórico</a>
+          <a href="/progressao" {% if request.url.path.startswith('/progressao') %}class="ativo"{% endif %}>Progressão</a>
+          <a href="/exercicios" {% if request.url.path.startswith('/exercicios') %}class="ativo"{% endif %}>Exercícios</a>
+        </div>
+      </div>
+
       <a href="/minha-assinatura" {% if request.url.path.startswith('/minha-assinatura') %}class="ativo"{% endif %}>Assinatura</a>
+
       {% if usuario.get('role') in ('PROFESSOR', 'ADMIN') %}
-      <a href="/meus-alunos" {% if request.url.path.startswith('/meus-alunos') %}class="ativo"{% endif %}>Meus Alunos</a>
-      {% endif %}
-      {% if usuario.get('role') == 'ADMIN' %}
-      <a href="/admin/usuarios" {% if request.url.path.startswith('/admin/usuarios') %}class="ativo"{% endif %}>Usuários</a>
+      <div class="menu-item">
+        <button type="button" class="menu-btn{% if request.url.path.startswith('/meus-alunos') or request.url.path.startswith('/admin/usuarios') %} ativo{% endif %}">Administração <span class="menu-seta">▾</span></button>
+        <div class="menu-lista">
+          <a href="/meus-alunos" {% if request.url.path.startswith('/meus-alunos') %}class="ativo"{% endif %}>Meus Alunos</a>
+          {% if usuario.get('role') == 'ADMIN' %}
+          <a href="/admin/usuarios" {% if request.url.path.startswith('/admin/usuarios') %}class="ativo"{% endif %}>Usuários</a>
+          {% endif %}
+        </div>
+      </div>
       {% endif %}
     </div>
     <div class="topo-usuario">
@@ -60,6 +73,25 @@
       for (var i = 0; i < formularios.length; i++) { formularios[i].dataset.enviado = ''; }
       var botoes = document.querySelectorAll('button, input[type="submit"]');
       for (var j = 0; j < botoes.length; j++) { botoes[j].disabled = false; }
+    });
+  })();
+  (function () {
+    // Menu em cascata: abre no hover (CSS) ou no clique (toque). So um aberto por vez.
+    var itens = document.querySelectorAll('.menu-item');
+    for (var i = 0; i < itens.length; i++) {
+      (function (item) {
+        var btn = item.querySelector('.menu-btn');
+        if (!btn) return;
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var jaAberto = item.classList.contains('aberto');
+          for (var k = 0; k < itens.length; k++) { itens[k].classList.remove('aberto'); }
+          if (!jaAberto) item.classList.add('aberto');
+        });
+      })(itens[i]);
+    }
+    document.addEventListener('click', function () {
+      for (var k = 0; k < itens.length; k++) { itens[k].classList.remove('aberto'); }
     });
   })();
 </script>
