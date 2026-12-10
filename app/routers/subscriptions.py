@@ -8,8 +8,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.app_settings import (
-    SETTING_PRO_PRICE_CENTS,
-    get_pro_price_cents,
+    SETTING_PRO_PRICE_MONTHLY,
+    SETTING_PRO_PRICE_QUARTERLY,
+    SETTING_PRO_PRICE_YEARLY,
+    get_pro_prices_cents,
     set_setting,
 )
 from app.core.config import settings
@@ -41,26 +43,49 @@ from app.schemas.subscription import CheckoutIn, ProPriceIn
 
 router = APIRouter(tags=["Assinaturas"])
 
+# Periodos de cobranca do Pro: meses de acesso por periodo
+PERIODO_MESES = {"MONTHLY": 1, "QUARTERLY": 3, "YEARLY": 12}
+PERIODO_ROTULO = {"MONTHLY": "mensal", "QUARTERLY": "trimestral", "YEARLY": "anual"}
 
-def add_one_month(dt: datetime) -> datetime:
-    """Equivalente a end.setMonth(end.getMonth() + 1), seguro em fim de mes (31/01 -> 28/02)."""
-    year = dt.year + (1 if dt.month == 12 else 0)
-    month = 1 if dt.month == 12 else dt.month + 1
+
+def add_months(dt: datetime, months: int) -> datetime:
+    """Equivalente a setMonth do JS, seguro em fim de mes (31/01 + 1 -> 28/02)."""
+    total = dt.month - 1 + months
+    year = dt.year + total // 12
+    month = total % 12 + 1
     day = min(dt.day, calendar.monthrange(year, month)[1])
     return dt.replace(year=year, month=month, day=day)
 
 
-def activate_pro(db: Session, user_id: str) -> None:
-    """Promove a assinatura do usuario para PRO por 1 mes (idempotente no chamador)."""
-    end = add_one_month(datetime.now(timezone.utc).replace(tzinfo=None))
-    db.query(Subscription).filter(Subscription.user_id == user_id).update(
-        {
-            "plan": PlanType.PRO,
-            "status": SubStatus.ACTIVE,
-            "current_period_end": end,
-            "gateway": "mercadopago",
-        }
-    )
+def add_one_month(dt: datetime) -> datetime:
+    """Mantido por compatibilidade com os scripts."""
+    return add_months(dt, 1)
+
+
+def _meses_do_ref(external_ref: str | None) -> int:
+    """Periodo gravado no sufixo do external_ref (sub_<uid>_<ts>_<PERIOD>). Padrao: mensal."""
+    if external_ref:
+        partes = external_ref.split("_")
+        if partes and partes[-1].upper() in PERIODO_MESES:
+            return PERIODO_MESES[partes[-1].upper()]
+    return 1
+
+
+def activate_pro(db: Session, user_id: str, months: int = 1) -> None:
+    """Libera o Pro por `months` meses. Se o Pro ainda estiver valendo, o novo periodo
+    comeca no fim do atual (renovacao feita antes de vencer empilha, nao perde dias)."""
+    agora = datetime.now(timezone.utc).replace(tzinfo=None)
+    sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
+    base = agora
+    if sub and sub.plan == PlanType.PRO and sub.current_period_end and sub.current_period_end > agora:
+        base = sub.current_period_end
+    if not sub:
+        sub = Subscription(user_id=user_id)
+        db.add(sub)
+    sub.plan = PlanType.PRO
+    sub.status = SubStatus.ACTIVE
+    sub.gateway = "mercadopago"
+    sub.current_period_end = add_months(base, months)
     db.commit()
 
 
@@ -76,11 +101,10 @@ def minha_assinatura(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Situacao da assinatura do usuario logado + uso de fichas + preco do Pro."""
+    """Situacao da assinatura do usuario logado + uso de fichas + precos do Pro por periodo."""
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     eff = effective_plan_type(sub)
     count = db.query(WorkoutPlan).filter(WorkoutPlan.student_id == user.id).count()
-    pro_price_cents = get_pro_price_cents(db)
 
     # Ultimo pagamento PIX pendente (para retomar exibicao do QR, se houver)
     pending_pix = (
@@ -102,7 +126,8 @@ def minha_assinatura(
         "count": count,
         "limit": PLAN_LIMITS[eff],
         "limits": {"FREE": PLAN_LIMITS[PlanType.FREE], "PRO": PLAN_LIMITS[PlanType.PRO]},
-        "proPriceCents": pro_price_cents,
+        "prices": get_pro_prices_cents(db),
+        "proPriceCents": get_pro_prices_cents(db)["MONTHLY"],
         "paymentsConfigured": mp_configured(),
         "pendingPix": {
             "id": pending_pix.id,
@@ -121,14 +146,25 @@ def checkout(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Inicia a contratacao do Pro (PIX ou cartao). O Pro SO e liberado via webhook confirmado."""
+    """Inicia a contratacao do Pro (PIX mensal/trimestral/anual ou cartao mensal).
+    O Pro SO e liberado quando o pagamento e confirmado (webhook ou polling)."""
     method = "CARD" if payload.method == "CARD" else "PIX"
+    periodo = (payload.period or "MONTHLY").upper()
+    if periodo not in PERIODO_MESES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Período inválido.")
+    months = PERIODO_MESES[periodo]
+
+    if method == "CARD" and periodo != "MONTHLY":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "No cartão a cobrança recorrente é mensal. Para trimestral e anual, use o PIX.",
+        )
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if effective_plan_type(sub) == PlanType.PRO:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Você já possui o plano Pro ativo.")
 
-    price_cents = get_pro_price_cents(db)
+    price_cents = get_pro_prices_cents(db).get(periodo)
     if price_cents is None or price_cents <= 0:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -159,8 +195,9 @@ def checkout(
     db.commit()
     db.refresh(sub)
 
-    external_ref = f"sub_{user.id}_{int(datetime.now().timestamp() * 1000)}"
+    external_ref = f"sub_{user.id}_{int(datetime.now().timestamp() * 1000)}_{periodo}"
     notification_url = f"{settings.api_base_url.rstrip('/')}/webhooks/mercadopago"
+    descricao = f"GymTracker Pro - plano {PERIODO_ROTULO[periodo]}"
 
     if method == "PIX":
         try:
@@ -169,7 +206,7 @@ def checkout(
                 email=user.email,
                 first_name=(user.name or "Aluno").split(" ")[0],
                 cpf=user.cpf,
-                description="GymTracker Pro - assinatura mensal",
+                description=descricao,
                 external_ref=external_ref,
                 notification_url=notification_url,
                 idempotency_key=external_ref,
@@ -193,14 +230,15 @@ def checkout(
         db.commit()
         return {
             "method": "PIX",
+            "period": periodo,
             "paymentId": payment.id,
             "qrCode": pix["qrCodeBase64"],
             "copyPaste": pix["copyPaste"],
             "amountCents": price_cents,
         }
 
-    # Cartao: assinatura recorrente (preapproval) — redireciona para o init_point
-    back_url = f"{settings.app_base_url.rstrip('/')}/assinatura?status=retorno"
+    # Cartao: assinatura recorrente mensal (preapproval) — redireciona para o init_point
+    back_url = f"{settings.app_base_url.rstrip('/')}/minha-assinatura?status=retorno"
     try:
         pre = create_card_preapproval(
             amount_cents=price_cents,
@@ -208,7 +246,7 @@ def checkout(
             external_ref=external_ref,
             back_url=back_url,
             notification_url=notification_url,
-            reason="GymTracker Pro - assinatura mensal",
+            reason=descricao,
         )
     except Exception:
         return _checkout_falhou()
@@ -231,7 +269,7 @@ def checkout(
     )
     db.add(payment)
     db.commit()
-    return {"method": "CARD", "initPoint": pre["initPoint"]}
+    return {"method": "CARD", "period": periodo, "initPoint": pre["initPoint"]}
 
 
 @router.get("/assinatura/payment/{payment_id}")
@@ -253,7 +291,7 @@ def status_pagamento(
             if mapped != "PENDING":
                 payment.status = PaymentStatus(mapped)
                 if mapped == "CONFIRMED":
-                    activate_pro(db, user.id)
+                    activate_pro(db, user.id, _meses_do_ref(payment.external_ref))
                 else:
                     db.commit()
         except Exception:
@@ -294,11 +332,13 @@ def admin_get_settings(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Configuracoes gerais do app (somente ADMIN). Atualmente: preco do plano Pro."""
+    """Configuracoes gerais do app (somente ADMIN): precos do Pro por periodo."""
     if user.role != Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso negado")
+    precos = get_pro_prices_cents(db)
     return {
-        "proPriceCents": get_pro_price_cents(db),
+        "proPriceCents": precos["MONTHLY"],
+        "prices": precos,
         "limits": {"FREE": PLAN_LIMITS[PlanType.FREE], "PRO": PLAN_LIMITS[PlanType.PRO]},
     }
 
@@ -312,12 +352,22 @@ def admin_put_settings(
     if user.role != Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso negado")
 
+    plano = (payload.plan or "MONTHLY").upper()
+    if plano not in PERIODO_MESES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Plano inválido")
+
     cents = payload.proPriceCents
     if not math.isfinite(cents) or cents < 0 or cents > 100000000:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Valor inválido")
     cents = int(round(cents))
-    set_setting(db, SETTING_PRO_PRICE_CENTS, str(cents))
-    return {"ok": True, "proPriceCents": cents}
+
+    chave = {
+        "MONTHLY": SETTING_PRO_PRICE_MONTHLY,
+        "QUARTERLY": SETTING_PRO_PRICE_QUARTERLY,
+        "YEARLY": SETTING_PRO_PRICE_YEARLY,
+    }[plano]
+    set_setting(db, chave, str(cents))
+    return {"ok": True, "plan": plano, "proPriceCents": cents}
 
 
 @router.post("/webhooks/mercadopago")
@@ -355,7 +405,7 @@ async def webhook_mercadopago(
 
     try:
         if trigger == "payment":
-            # Pagamento avulso (PIX ou cartao a vista)
+            # Pagamento avulso (PIX mensal, trimestral ou anual)
             mp = get_payment(data_id)
             mapped = map_payment_status(mp.get("status") or "pending")
             external_ref = mp.get("external_reference") or None
@@ -381,13 +431,13 @@ async def webhook_mercadopago(
             payment.status = PaymentStatus(mapped)
             payment.gateway_payment_id = data_id
             if mapped == "CONFIRMED":
-                activate_pro(db, payment.user_id)
+                activate_pro(db, payment.user_id, _meses_do_ref(payment.external_ref or external_ref))
             else:
                 db.commit()
             return {"ok": True}
 
         if trigger in ("subscription_preapproval", "preapproval"):
-            # Assinatura recorrente de cartao (preapproval)
+            # Assinatura recorrente de cartao (mensal)
             pre = get_preapproval(data_id)
             gateway_status = pre.get("status") or "pending"
             external_ref = pre.get("external_reference") or None
@@ -395,7 +445,7 @@ async def webhook_mercadopago(
             sub = db.query(Subscription).filter(Subscription.gateway_sub_id == data_id).first()
             user_id = sub.user_id if sub else None
             if not user_id and external_ref:
-                # externalRef = sub_<userId>_<ts>
+                # externalRef = sub_<userId>_<ts>_<PERIOD>
                 parts = external_ref.split("_")
                 if len(parts) >= 2:
                     user_id = parts[1]
@@ -407,7 +457,7 @@ async def webhook_mercadopago(
                     {"gateway_sub_id": data_id}
                 )
                 db.commit()
-                activate_pro(db, user_id)
+                activate_pro(db, user_id, _meses_do_ref(external_ref))
                 # Registra/atualiza pagamento do cartao como confirmado.
                 # Somente o mais recente: gateway_payment_id e unico no banco.
                 pending_card = (

@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block titulo %}Minha Assinatura &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<style>
+  .as-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.25rem 1.5rem; margin-bottom: 1rem; max-width: 960px; color: #1e293b; }
+  .as-hero { background: linear-gradient(135deg, #1e3a8a 0%, #4338ca 55%, #7c3aed 100%); border: none; color: #fff; }
+  .as-hero h2 { color: #fff; font-size: 1.5rem; margin: 0 0 .4rem; }
+  .as-hero p { color: #e0e7ff; margin: 0 0 .3rem; font-size: .95rem; }
+  .as-selo { display: inline-block; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: .2rem .8rem; font-size: .8rem; font-weight: 700; margin-bottom: .7rem; }
+  .as-beneficios { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; max-width: 960px; margin-bottom: 1rem; }
+  .as-beneficio { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1rem 1.1rem; color: #1e293b; }
+  .as-beneficio .icone { font-size: 1.5rem; }
+  .as-beneficio h3 { color: #1e293b; font-size: .98rem; margin: .45rem 0 .25rem; }
+  .as-beneficio p { color: #475569; font-size: .86rem; margin: 0; line-height: 1.45; }
+  .as-planos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; max-width: 960px; margin-bottom: 1rem; }
+  .as-plano { background: #fff; border: 2px solid #e2e8f0; border-radius: 14px; padding: 1.1rem 1.2rem; color: #1e293b; display: flex; flex-direction: column; gap: .3rem; }
+  .as-plano.destaque { border-color: #4338ca; box-shadow: 0 8px 24px rgba(67, 56, 202, .18); }
+  .as-plano h3 { color: #1e293b; font-size: 1rem; margin: 0; }
+  .as-preco { font-size: 1.55rem; font-weight: 800; color: #111827; }
+  .as-preco small { font-size: .8rem; font-weight: 600; color: #64748b; }
+  .as-por-mes { color: #64748b; font-size: .82rem; min-height: 1.1em; }
+  .as-plano form { margin-top: .35rem; }
+  .as-banner { border-radius: 10px; padding: .75rem 1rem; margin-bottom: 1rem; font-size: .92rem; max-width: 960px; }
+  .as-ok { background: #dcfce7; color: #166534; }
+  .as-erro { background: #fee2e2; color: #991b1b; }
+  .as-aviso { background: #fef9c3; color: #854d0e; }
+  .as-linha { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid #f1f5f9; font-size: .95rem; }
+  .as-linha:last-child { border-bottom: none; }
+  .as-rotulo { color: #64748b; }
+  .as-valor { font-weight: 700; text-align: right; color: #1e293b; }
+  .as-badge { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 700; }
+  .as-verde { background: #dcfce7; color: #166534; }
+  .as-cinza { background: #f1f5f9; color: #475569; }
+  .as-qr { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: .75rem; width: 220px; display: block; }
+  .as-codigo { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: .6rem .75rem; font-size: .8rem; word-break: break-all; font-family: monospace; }
+  .as-titulo { color: #1e293b; font-size: 1.1rem; margin: .2rem 0 .4rem; }
+  .as-mudo { color: #64748b; font-size: .9rem; margin: .2rem 0 .8rem; }
+  .as-input { border: 1px solid #cbd5e1; border-radius: 8px; padding: .5rem .7rem; width: 120px; color: #1e293b; }
+</style>
+
+<div class="cabecalho-pagina"><h1>Minha Assinatura</h1></div>
+
+{% if ok %}<div class="as-banner as-ok">{{ ok }}</div>{% endif %}
+{% if erro %}<div class="as-banner as-erro">{{ erro }}</div>{% endif %}
+{% if aviso_retorno %}<div class="as-banner as-aviso">Recebemos o retorno do Mercado Pago. Assim que o pagamento for confirmado, o Pro é liberado automaticamente nesta página — recarregue em alguns instantes.</div>{% endif %}
+{% if falhou %}<div class="as-banner as-erro">Não foi possível carregar a assinatura. Verifique o uvicorn na porta 8000 e recarregue a página.</div>{% endif %}
+
+{% if not falhou %}
+
+{% if plano != 'PRO' %}
+<div class="as-card as-hero">
+  <span class="as-selo">🐔 GymTracker Pro</span>
+  <h2>Treine com acompanhamento profissional</h2>
+  <p>Professores especializados montam e acompanham a sua ficha de treino, do primeiro dia à evolução das suas cargas.</p>
+  <p>Faça parte do GymTracker Pro e leve seu treino a sério.</p>
+</div>
+
+<div class="as-beneficios">
+  <div class="as-beneficio"><span class="icone">👨‍🏫</span>
+    <h3>Profissionais especializados</h3>
+    <p>Professores qualificados montam e acompanham a sua ficha de treino de perto.</p></div>
+  <div class="as-beneficio"><span class="icone">📋</span>
+    <h3>Ficha sob medida</h3>
+    <p>Até {{ fichas_limite_pro }} fichas simultâneas, criadas para o seu objetivo.</p></div>
+  <div class="as-beneficio"><span class="icone">📈</span>
+    <h3>Evolução de verdade</h3>
+    <p>Histórico completo e gráficos de progressão, carga por carga.</p></div>
+  <div class="as-beneficio"><span class="icone">🔓</span>
+    <h3>Sem fidelidade</h3>
+    <p>Cancele quando quiser: o Pro vale até o fim do período pago.</p></div>
+</div>
+{% endif %}
+
+<div class="as-card">
+  <div class="as-linha"><span class="as-rotulo">Plano</span>
+    <span class="as-valor">{% if plano == 'PRO' %}<span class="as-badge as-verde">Pro</span>{% else %}<span class="as-badge as-cinza">Free</span>{% endif %}</span></div>
+  <div class="as-linha"><span class="as-rotulo">Situação</span><span class="as-valor">{{ rotulo_status }}</span></div>
+  {% if plano == 'PRO' and periodo_fmt %}
+  <div class="as-linha"><span class="as-rotulo">Válido até</span><span class="as-valor">{{ periodo_fmt }}</span></div>
+  {% endif %}
+  <div class="as-linha"><span class="as-rotulo">Fichas</span><span class="as-valor">{{ fichas_uso }} de {{ fichas_limite }}</span></div>
+</div>
+
+{% if plano != 'PRO' %}
+<div class="as-planos">
+  {% for p in planos %}
+  <div class="as-plano{% if p.codigo == 'MONTHLY' %} destaque{% endif %}">
+    <h3>{{ p.rotulo }}</h3>
+    {% if p.preco_fmt %}
+    <div class="as-preco">{{ p.preco_fmt }} <small>/ {{ p.unidade }}</small></div>
+    {% if p.codigo != 'MONTHLY' and p.por_mes_fmt %}
+    <div class="as-por-mes">equivale a {{ p.por_mes_fmt }}/mês</div>
+    {% else %}
+    <div class="as-por-mes">cobrança a cada {{ p.unidade }}</div>
+    {% endif %}
+    {% if pagamentos_ok %}
+    <form method="post" action="/minha-assinatura/checkout">
+      <input type="hidden" name="method" value="PIX">
+      <input type="hidden" name="periodo" value="{{ p.codigo }}">
+      <button type="submit" class="btn">Assinar via PIX</button>
+    </form>
+    {% if p.codigo == 'MONTHLY' %}
+    <form method="post" action="/minha-assinatura/checkout">
+      <input type="hidden" name="method" value="CARD">
+      <input type="hidden" name="periodo" value="{{ p.codigo }}">
+      <button type="submit" class="btn btn-fantasma btn-pequeno">Cartão (recorrente)</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <div class="as-por-mes">Pagamentos em configuração — em breve.</div>
+    {% endif %}
+    {% else %}
+    <div class="as-preco">—</div>
+    <div class="as-por-mes">Preço ainda não definido pelo administrador.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if pix %}
+<div class="as-card" id="card-pix">
+  <h2 class="as-titulo">Pagamento PIX pendente</h2>
+  <p class="as-mudo">Valor: <strong>{{ preco_pix_fmt }}</strong> — escaneie o QR Code ou use o copia e cola. Esta página confirma o pagamento automaticamente.</p>
+  <img id="qr-pix" class="as-qr" alt="QR Code PIX" style="display:none;">
+  {% if pix.copyPaste %}
+  <p style="margin:.8rem 0 .3rem;font-size:.9rem;font-weight:700;">PIX copia e cola</p>
+  <div class="as-codigo" id="pix-codigo">{{ pix.copyPaste }}</div>
+  <button type="button" class="btn btn-fantasma btn-pequeno" style="margin-top:.5rem;" onclick="copiarPix()">Copiar código PIX</button>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if plano == 'PRO' %}
+<div class="as-card">
+  {% if status_sub == 'CANCELED' %}
+  <p style="margin:.2rem 0;">Assinatura cancelada. Você mantém o Pro até <strong>{{ periodo_fmt }}</strong>; depois, o retorno ao plano Free é automático.</p>
+  {% else %}
+  <p style="margin:.2rem 0 .8rem;">Seu plano Pro está ativo{% if periodo_fmt %} até <strong>{{ periodo_fmt }}</strong>{% endif %}. Cancele quando quiser — sem fidelidade.</p>
+  <form method="post" action="/minha-assinatura/cancelar" onsubmit="return confirm('Cancelar a assinatura? Você mantém o Pro até o fim do período pago.');">
+    <button type="submit" class="btn btn-fantasma btn-pequeno">Cancelar assinatura</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if usuario.get('role') in ('PROFESSOR', 'ADMIN') %}
+<div class="as-card"><p class="as-mudo" style="margin:0;">A assinatura é individual de cada aluno: cada um contrata o próprio Pro nesta página, ou o administrador define o plano manualmente em Usuários.</p></div>
+{% endif %}
+
+{% if usuario.get('role') == 'ADMIN' %}
+<div class="as-card">
+  <h2 class="as-titulo">Preços do Pro (administrador)</h2>
+  <p class="as-mudo">Valores mensais em reais por período. Ex.: 29,90. Deixe em branco para manter o valor atual.</p>
+  <form method="post" action="/minha-assinatura/preco" style="display:flex;gap:.8rem;flex-wrap:wrap;align-items:end;">
+    <label class="rotulo-campo">Mensal
+      <input type="text" name="preco_mensal" value="{{ preco_admin['MONTHLY'] }}" placeholder="29,90" class="as-input">
+    </label>
+    <label class="rotulo-campo">Trimestral
+      <input type="text" name="preco_trimestral" value="{{ preco_admin['QUARTERLY'] }}" placeholder="79,90" class="as-input">
+    </label>
+    <label class="rotulo-campo">Anual
+      <input type="text" name="preco_anual" value="{{ preco_admin['YEARLY'] }}" placeholder="299,90" class="as-input">
+    </label>
+    <button type="submit" class="btn btn-fantasma btn-pequeno">Salvar preços</button>
+  </form>
+</div>
+{% endif %}
+{% endif %}
+
+{% if pix %}
+<script id="dados-pix" type="application/json">
+{"id": "{{ pix.id }}", "qr": "{{ pix.qrCode or '' }}"}
+</script>
+{% endif %}
+
+<script>
+  function copiarPix() {
+    var alvo = document.getElementById('pix-codigo');
+    if (!alvo) return;
+    var texto = alvo.textContent.trim();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texto);
+    } else {
+      var area = document.createElement('textarea');
+      area.value = texto;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+  }
+  (function () {
+    var bloco = document.getElementById('dados-pix');
+    if (!bloco) return;
+    var dados;
+    try { dados = JSON.parse(bloco.textContent); } catch (e) { return; }
+    if (dados.qr) {
+      var img = document.getElementById('qr-pix');
+      if (img) { img.src = 'data:image/png;base64,' + dados.qr; img.style.display = 'block'; }
+    }
+    var restantes = 360; // verificacoes de 5s (~30 min)
+    var timer = setInterval(function () {
+      restantes -= 1;
+      if (restantes <= 0) { clearInterval(timer); return; }
+      fetch('/minha-assinatura/pagamento/' + dados.id, { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          if (d.status === 'CONFIRMED') {
+            clearInterval(timer);
+            window.location.href = '/minha-assinatura?ok=' + encodeURIComponent('Pagamento confirmado! Seu plano Pro está ativo.');
+          } else if (d.status !== 'PENDING') {
+            clearInterval(timer);
+            window.location.href = '/minha-assinatura?erro=' + encodeURIComponent('O pagamento não foi aprovado (situação: ' + d.status + '). Você pode tentar novamente.');
+          }
+        })
+        .catch(function () { /* tenta de novo no proximo ciclo */ });
+    }, 5000);
+  })();
+</script>
+{% endblock %}

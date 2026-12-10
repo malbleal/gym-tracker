@@ -1,5 +1,6 @@
 ﻿import random
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_
@@ -8,7 +9,17 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.security import hash_password
-from app.models import AccountStatus, Role, User, WorkoutPlan, WorkoutPlanExercise
+from app.models import (
+    AccountStatus,
+    PlanType,
+    Role,
+    Subscription,
+    SubStatus,
+    User,
+    WorkoutPlan,
+    WorkoutPlanExercise,
+)
+from app.routers.subscriptions import PERIODO_MESES, add_months
 from app.routers.workouts import serialize_plan
 from app.schemas.users import AdminActionIn, ProfessorLinkIn
 
@@ -32,7 +43,13 @@ def serialize_teacher_ref(u: User | None) -> dict | None:
 
 
 def serialize_subscription(sub) -> dict | None:
-    return {"plan": sub.plan.value, "status": sub.status.value} if sub else None
+    if not sub:
+        return None
+    return {
+        "plan": sub.plan.value,
+        "status": sub.status.value,
+        "currentPeriodEnd": sub.current_period_end.isoformat() if sub.current_period_end else None,
+    }
 
 
 def serialize_student_summary(u: User) -> dict:
@@ -219,9 +236,9 @@ def admin_user_action(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
 
     action = payload.action
-    # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel ou senha alterados
+    # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel, senha ou plano alterados
     if target.role == Role.ADMIN and action in (
-        "promote", "demote", "activate", "deactivate", "set_role", "reset_password",
+        "promote", "demote", "activate", "deactivate", "set_role", "reset_password", "set_plan",
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não é permitido alterar uma conta ADMIN.")
 
@@ -261,6 +278,31 @@ def admin_user_action(
                 target.teacher_code_active = True
             elif novo == Role.ALUNO:
                 target.teacher_code_active = False
+    elif action == "set_plan":
+        # Concessao manual do plano pelo ADMIN. O Pro manual vale ate o fim do periodo
+        # escolhido, contado a partir de agora; depois o retorno ao Free e automatico
+        # (avaliado na leitura, sem job). FREE rebaixa na hora.
+        periodo = (payload.period or "").upper()
+        if periodo not in ("FREE",) + tuple(PERIODO_MESES):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Plano inválido.")
+
+        agora = datetime.now(timezone.utc).replace(tzinfo=None)
+        sub = db.query(Subscription).filter(Subscription.user_id == target.id).first()
+        if periodo == "FREE":
+            if sub:
+                sub.plan = PlanType.FREE
+                sub.status = SubStatus.ACTIVE
+                sub.current_period_end = None
+                sub.gateway_sub_id = None
+        else:
+            if not sub:
+                sub = Subscription(user_id=target.id)
+                db.add(sub)
+            sub.plan = PlanType.PRO
+            sub.status = SubStatus.ACTIVE
+            sub.gateway = "manual"
+            sub.gateway_sub_id = None
+            sub.current_period_end = add_months(agora, PERIODO_MESES[periodo])
     elif action == "reset_password":
         nova = payload.new_password or ""
         if len(nova) < 6:

@@ -2,6 +2,11 @@
 
 from app.models import AppSetting
 
+# Precos do Pro em centavos, um por periodo de cobranca
+SETTING_PRO_PRICE_MONTHLY = "pro_price_monthly_cents"
+SETTING_PRO_PRICE_QUARTERLY = "pro_price_quarterly_cents"
+SETTING_PRO_PRICE_YEARLY = "pro_price_yearly_cents"
+# Legado do Lote 9: preco unico do Pro; hoje serve como fallback do MENSAL
 SETTING_PRO_PRICE_CENTS = "pro_price_cents"
 
 
@@ -19,13 +24,28 @@ def set_setting(db: Session, key: str, value: str) -> None:
     db.commit()
 
 
-def get_pro_price_cents(db: Session) -> int | None:
-    """Preco do Pro em centavos (configuravel pelo ADMIN). None se nao definido."""
-    v = get_setting(db, SETTING_PRO_PRICE_CENTS)
+def _ler_cents(db: Session, key: str) -> int | None:
+    v = get_setting(db, key)
     if v is None or v == "":
         return None
     try:
-        n = int(v)
+        return int(v)
     except ValueError:
         return None
-    return n
+
+
+def get_pro_prices_cents(db: Session) -> dict:
+    """Preco do Pro por periodo (MONTHLY/QUARTERLY/YEARLY), em centavos. None = nao definido."""
+    mensal = _ler_cents(db, SETTING_PRO_PRICE_MONTHLY)
+    if mensal is None:
+        mensal = _ler_cents(db, SETTING_PRO_PRICE_CENTS)  # herda o preco unico definido antes
+    return {
+        "MONTHLY": mensal,
+        "QUARTERLY": _ler_cents(db, SETTING_PRO_PRICE_QUARTERLY),
+        "YEARLY": _ler_cents(db, SETTING_PRO_PRICE_YEARLY),
+    }
+
+
+def get_pro_price_cents(db: Session, period: str = "MONTHLY") -> int | None:
+    """Compatibilidade: preco do Pro em centavos (mensal por padrao)."""
+    return get_pro_prices_cents(db).get(period)

@@ -1,4 +1,4 @@
-﻿import httpx
+﻿import os
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -41,7 +41,7 @@ async def fazer_login(request: Request, email: str = Form(""), password: str = F
         return ir_para_login_com_erro("Informe e-mail e senha.")
     try:
         resp = await chamar_api("POST", "/auth/login", json={"email": identificador, "password": password})
-    except httpx.HTTPError:
+    except Exception:
         return ir_para_login_com_erro("Servidor de autenticação indisponível. Verifique o uvicorn na porta 8000.")
     if resp.status_code != 200:
         return ir_para_login_com_erro(detalhe_do_erro(resp, "Credenciais inválidas."))
@@ -93,7 +93,7 @@ async def fazer_cadastro(
         return _cadastro_com_erro(request, "As senhas não conferem.", valores)
     try:
         resp = await chamar_api("POST", "/auth/signup", json={**valores, "password": password})
-    except httpx.HTTPError:
+    except Exception:
         return _cadastro_com_erro(request, "Servidor indisponível. Verifique o uvicorn na porta 8000.", valores)
     if resp.status_code not in (200, 201):
         return _cadastro_com_erro(request, detalhe_do_erro(resp, "Não foi possível criar a conta."), valores)
@@ -278,10 +278,12 @@ async def pagina_progressao(request: Request):
 # Gerenciar usuarios (ADMIN)
 # ---------------------------------------------------------------------------
 PAPEIS = ("ALUNO", "PROFESSOR", "ADMIN")
+PLANOS = ("FREE", "MONTHLY", "QUARTERLY", "YEARLY")
 
 MSG_OK = {
     "set_role": "Papel alterado.",
     "reset_password": "Senha redefinida.",
+    "set_plan": "Plano atualizado.",
     "activate": "Conta ativada.",
     "deactivate": "Conta desativada.",
     "regenerate_code": "Novo código de professor gerado.",
@@ -329,7 +331,8 @@ async def pagina_admin_usuarios(
 
     return templates.TemplateResponse(
         request, "usuarios.html",
-        {"usuario": usuario, "usuarios": usuarios, "falhou": falhou, "papeis": PAPEIS,
+        {"usuario": usuario, "usuarios": usuarios, "falhou": falhou, "papeis": PAPEIS, "planos": PLANOS,
+         "senha_padrao": os.getenv("DEFAULT_USER_PASSWORD", ""),
          "ok": ok, "erro": erro, "busca": busca, "papel_f": papel, "status_f": status},
     )
 
@@ -341,6 +344,7 @@ async def acao_admin_usuarios(
     acao: str = Form(""),
     novo_papel: str = Form(""),
     nova_senha: str = Form(""),
+    periodo: str = Form(""),
 ):
     token = token_da_requisicao(request)
     if not token:
@@ -356,12 +360,20 @@ async def acao_admin_usuarios(
             return RedirectResponse("/admin/usuarios?erro=" + quote("Papel inválido."), status_code=303)
         corpo = {"action": "set_role", "new_role": novo_papel}
     elif acao == "reset_password":
-        if len(nova_senha) < 6:
+        # Campo vazio usa a senha padrao do .env (DEFAULT_USER_PASSWORD)
+        senha = nova_senha or os.getenv("DEFAULT_USER_PASSWORD", "")
+        if len(senha) < 6:
             return RedirectResponse(
-                "/admin/usuarios?erro=" + quote("A nova senha deve ter pelo menos 6 caracteres."),
+                "/admin/usuarios?erro=" + quote(
+                    "A nova senha deve ter pelo menos 6 caracteres (ou defina DEFAULT_USER_PASSWORD no .env)."
+                ),
                 status_code=303,
             )
-        corpo = {"action": "reset_password", "new_password": nova_senha}
+        corpo = {"action": "reset_password", "new_password": senha}
+    elif acao == "set_plan":
+        if periodo.upper() not in PLANOS:
+            return RedirectResponse("/admin/usuarios?erro=" + quote("Plano inválido."), status_code=303)
+        corpo = {"action": "set_plan", "period": periodo.upper()}
     elif acao in ("activate", "deactivate", "regenerate_code", "toggle_code"):
         corpo = {"action": acao}
     else:
@@ -384,11 +396,13 @@ async def acao_admin_usuarios(
 
 
 # Registro das paginas adicionais (mantenha no fim do arquivo).
+from app.web.assinatura import router as assinatura_router  # noqa: E402
 from app.web.alunos import router as alunos_router  # noqa: E402
 from app.web.exercicios import router as exercicios_router  # noqa: E402
 from app.web.historico import router as historico_router  # noqa: E402
 from app.web.treinos import router as treinos_router  # noqa: E402
 
+router.include_router(assinatura_router)
 router.include_router(alunos_router)
 router.include_router(exercicios_router)
 router.include_router(historico_router)
