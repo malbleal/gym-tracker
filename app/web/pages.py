@@ -372,7 +372,14 @@ async def pagina_progressao(request: Request):
     usuario = await usuario_logado(token)
     if not usuario:
         return RedirectResponse("/logout", status_code=303)
-
+    # Lote 18: a Progressao (graficos de evolucao) e recurso do Pro. Free ve o
+    # estado bloqueado com CTA para a Assinatura; ADMIN sempre enxerga.
+    pro = bool(usuario.get("pro_ativo"))
+    if not pro:
+        return templates.TemplateResponse(
+            request, "progressao.html",
+            {"usuario": usuario, "exercicios": [], "falhou": False, "pro": False},
+        )
     falhou = False
     sessoes_raw: list = []
     try:
@@ -384,13 +391,11 @@ async def pagina_progressao(request: Request):
             sessoes_raw = resp.json()
         else:
             falhou = True
-
     exercicios = _monta_progressao(sessoes_raw)
     return templates.TemplateResponse(
         request, "progressao.html",
-        {"usuario": usuario, "exercicios": exercicios, "falhou": falhou},
+        {"usuario": usuario, "exercicios": exercicios, "falhou": falhou, "pro": True},
     )
-
 
 # ---------------------------------------------------------------------------
 # Gerenciar usuarios (ADMIN)

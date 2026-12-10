@@ -69,7 +69,12 @@ _auth_cache: dict = {}
 
 
 async def usuario_logado(token: str) -> Optional[dict]:
-    """Valida o token no /auth/me (com cache curto) e devolve o usuario, ou None."""
+    """Valida o token no /auth/me (com cache curto) e devolve o usuario, ou None.
+    Lote 18: na mesma leitura descobrimos se ha Pro ativo (usuario["pro_ativo"]),
+    consultando /assinatura — o plano efetivo ja vem avaliado pela API (vencimento
+    lazy), entao a web nao duplica regra. ADMIN recebe pro_ativo=True sem consultar.
+    Tudo e cacheado junto (45s): no maximo 1 chamada interna extra por token a cada
+    45s, mesmo com o menu consultando pro_ativo em todas as paginas."""
     agora = time.monotonic()
     valido_ate, dados = _auth_cache.get(token, (0.0, None))
     if dados is not None and agora < valido_ate:
@@ -81,6 +86,16 @@ async def usuario_logado(token: str) -> Optional[dict]:
     dados = resp.json()
     if not isinstance(dados, dict):
         return None
+    if dados.get("role") == "ADMIN":
+        dados["pro_ativo"] = True
+    else:
+        dados["pro_ativo"] = False
+        try:
+            resp_sub = await chamar_api("GET", "/assinatura", token=token)
+            if resp_sub.status_code == 200 and isinstance(resp_sub.json(), dict):
+                dados["pro_ativo"] = resp_sub.json().get("plan") == "PRO"
+        except Exception:
+            pass  # sem resposta da API de assinatura: trata como Free
     if len(_auth_cache) > 500:  # trava de tamanho; recomeca a tabela
         _auth_cache.clear()
     _auth_cache[token] = (agora + _AUTH_TTL_SEGUNDOS, dados)

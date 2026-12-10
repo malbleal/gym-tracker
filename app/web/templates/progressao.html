@@ -32,9 +32,15 @@
   <p class="mudo">Evolução do peso ao longo dos dias. Clique no nome de um exercício para abrir o gráfico.</p>
 </div>
 
-{% if falhou %}<div class="alerta-erro">Não foi possível carregar a progressão. Verifique o uvicorn.</div>{% endif %}
-
-{% if not exercicios and not falhou %}
+{% if not pro %}
+<div class="vazio">
+  <p><strong>A Progressão é um recurso do plano Pro.</strong></p>
+  <p class="mudo">Evolução de carga por exercício, tendência e comparação de períodos ficam disponíveis no Pro. No plano Free você continua com o Histórico e os Exercícios.</p>
+  <a href="/minha-assinatura" class="btn btn-primario">Conhecer o Pro</a>
+</div>
+{% elif falhou %}
+<div class="alerta-erro">Não foi possível carregar a progressão. Verifique o uvicorn.</div>
+{% elif not exercicios %}
 <div class="vazio">
   <p><strong>Sem dados de treino ainda.</strong></p>
   <p class="mudo">Finalize um treino para começar a acompanhar sua evolução aqui.</p>

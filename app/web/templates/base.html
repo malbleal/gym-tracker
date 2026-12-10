@@ -19,7 +19,9 @@
         <button type="button" class="menu-btn{% if request.url.path.startswith('/historico') or request.url.path.startswith('/progressao') or request.url.path.startswith('/exercicios') %} ativo{% endif %}">Progresso <span class="menu-seta">▾</span></button>
         <div class="menu-lista">
           <a href="/historico" {% if request.url.path.startswith('/historico') %}class="ativo"{% endif %}>Histórico</a>
+          {% if usuario.get('pro_ativo') %}
           <a href="/progressao" {% if request.url.path.startswith('/progressao') %}class="ativo"{% endif %}>Progressão</a>
+          {% endif %}
           <a href="/exercicios" {% if request.url.path.startswith('/exercicios') %}class="ativo"{% endif %}>Exercícios</a>
         </div>
       </div>
