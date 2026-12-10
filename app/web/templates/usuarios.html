@@ -13,6 +13,28 @@
 {% if falhou %}<div class="alerta-erro">Não foi possível carregar os usuários. Verifique o uvicorn.</div>{% endif %}
 
 <div class="cartao">
+  <h3>Aviso coletivo</h3>
+  <p class="mudo">Mensagem de mão única: aparece no sininho dos destinatários e não pode ser respondida.</p>
+  <form method="post" action="/admin/anuncio" class="formulario apertado"
+        onsubmit="return confirm('Enviar este aviso pelo sininho? Não dá para desfazer.');">
+    <label class="rotulo-campo">Título
+      <input type="text" name="titulo" required maxlength="200" placeholder="Ex.: Manutenção no domingo à noite">
+    </label>
+    <label class="rotulo-campo">Mensagem
+      <textarea name="mensagem" maxlength="500" rows="3" placeholder="Opcional — detalhe do aviso"></textarea>
+    </label>
+    <label class="rotulo-campo">Destinatários
+      <select name="alvo">
+        <option value="todos">Todos (alunos e professores)</option>
+        <option value="alunos">Somente alunos</option>
+        <option value="professores">Somente professores</option>
+      </select>
+    </label>
+    <div><button type="submit" class="btn btn-primario">Enviar aviso</button></div>
+  </form>
+</div>
+
+<div class="cartao">
   <form method="get" action="/admin/usuarios" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
     <label class="rotulo-campo">Buscar
       <input type="text" name="busca" value="{{ busca }}" placeholder="Nome, e-mail ou CPF">
@@ -167,7 +189,7 @@
 
 <script>
   (function () {
-    // Acordeao exclusivo: abrir um "Gerenciar" fecha o que estava aberto.
+    // Acordeão exclusivo: abrir um "Gerenciar" fecha o que estava aberto.
     var detalhes = document.querySelectorAll('details.detalhe-gerenciar');
     for (var i = 0; i < detalhes.length; i++) {
       detalhes[i].addEventListener('toggle', function () {

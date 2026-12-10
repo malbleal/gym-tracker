@@ -511,6 +511,59 @@ async def acao_admin_usuarios(
     )
 
 
+@router.post("/admin/anuncio")
+async def enviar_anuncio_admin(
+    request: Request,
+    titulo: str = Form(""),
+    mensagem: str = Form(""),
+    alvo: str = Form("todos"),
+):
+    """Lote 17: envia o aviso coletivo configurado pelo ADMIN (mão única)."""
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    if usuario.get("role") != "ADMIN":
+        return RedirectResponse("/painel", status_code=303)
+    titulo = (titulo or "").strip()
+    mensagem = (mensagem or "").strip()
+    if not titulo:
+        return RedirectResponse("/admin/usuarios?erro=" + quote("Informe o título do aviso."), status_code=303)
+    if alvo not in ("todos", "alunos", "professores"):
+        alvo = "todos"
+    try:
+        resp = await chamar_api(
+            "POST", "/admin/anuncios", token=token,
+            json={"title": titulo, "body": mensagem, "audience": alvo},
+        )
+    except Exception:
+        return RedirectResponse(
+            "/admin/usuarios?erro=" + quote("Servidor indisponível. Verifique o uvicorn na porta 8000."),
+            status_code=303,
+        )
+    if resp.status_code == 200:
+        try:
+            enviados = int((resp.json() or {}).get("enviados") or 0)
+        except Exception:
+            enviados = 0
+        if enviados == 0:
+            return RedirectResponse(
+                "/admin/usuarios?erro=" + quote("Nenhum destinatário ativo encontrado para este público."),
+                status_code=303,
+            )
+        publico = {"todos": "todos os usuários", "alunos": "os alunos", "professores": "os professores"}[alvo]
+        return RedirectResponse(
+            f"/admin/usuarios?ok={quote(f'Aviso enviado para {enviados} usuário(s): ' + publico + '.')}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        "/admin/usuarios?erro=" + quote(detalhe_do_erro(resp, "Não foi possível enviar o aviso.")),
+        status_code=303,
+    )
+
+
 # Registro das paginas adicionais (mantenha no fim do arquivo).
 from app.web.assinatura import router as assinatura_router  # noqa: E402
 from app.web.alunos import router as alunos_router  # noqa: E402

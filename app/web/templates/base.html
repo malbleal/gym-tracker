@@ -13,10 +13,7 @@
   <div class="topo-conteudo">
     <a href="/painel" class="logo">🐔 GymTracker</a>
     <div class="topo-links">
-      <a href="/painel" {% if request.url.path == '/painel' %}class="ativo"{% endif %}>Painel</a>
       <a href="/treinos" {% if request.url.path.startswith('/treinos') %}class="ativo"{% endif %}>Treinos</a>
-
-      <a href="/chat" id="link-chat" class="oculto{% if request.url.path.startswith('/chat') %} ativo{% endif %}">Chat <span class="menu-badge oculto" id="chat-badge"></span></a>
 
       <div class="menu-item">
         <button type="button" class="menu-btn{% if request.url.path.startswith('/historico') or request.url.path.startswith('/progressao') or request.url.path.startswith('/exercicios') %} ativo{% endif %}">Progresso <span class="menu-seta">▾</span></button>
@@ -63,6 +60,13 @@
     <span class="notif-badge oculto" id="notif-badge"></span>
   </button>
 </div>
+
+{% if usuario.get('role') != 'ADMIN' and not request.url.path.startswith('/chat') %}
+<a href="/chat" id="chat-flutuante" class="chat-flutuante" title="Chat" aria-label="Abrir o chat">
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+  <span class="notif-badge oculto" id="chat-flutuante-badge"></span>
+</a>
+{% endif %}
 {% endif %}
 <main class="conteudo">
 {% block conteudo %}{% endblock %}
@@ -196,16 +200,16 @@
     setInterval(carregar, 30000);
   })();
   (function () {
-    // Chat (Lote 14): o link so aparece quando ha vinculo aprovado aluno <-> professor.
-    var link = document.getElementById('link-chat');
-    if (!link) return;
-    var badge = document.getElementById('chat-badge');
+    // Chat (Lote 16): o botao flutuante ja nasce visivel — visibilidade decidida
+    // no servidor, sem atraso de render. O polling aqui e so para o badge.
+    var btn = document.getElementById('chat-flutuante');
+    if (!btn) return; // ADMIN nao tem chat; na pagina /chat o botao nem existe
+    var badge = document.getElementById('chat-flutuante-badge');
     function atualizarChat() {
       fetch('/chat/api/disponivel')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           if (!d) return;
-          link.classList.toggle('oculto', !d.disponivel);
           var n = d.naoLidas || 0;
           if (d.disponivel && n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.classList.remove('oculto'); }
           else { badge.classList.add('oculto'); }

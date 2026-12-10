@@ -135,7 +135,6 @@ dialog .formulario{margin-top:16px}
 .notif-vazia{padding:22px 16px;text-align:center;color:var(--mudo);font-size:14px}
 
 /* ---------- Chat (Lote 14) ---------- */
-.menu-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:999px;background:var(--erro);color:#fff;font-size:11px;font-weight:700;padding:0 5px;margin-left:2px}
 .chat-shell{display:grid;grid-template-columns:280px 1fr;gap:16px;height:calc(100vh - 230px);min-height:420px;margin-top:14px}
 .chat-contatos{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);overflow-y:auto}
 .chat-contato{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;padding:12px 14px;border:none;background:transparent;color:var(--texto);cursor:pointer;border-bottom:1px solid var(--borda);font-family:inherit;font-size:14px}
@@ -154,4 +153,8 @@ dialog .formulario{margin-top:16px}
 .bolha-meta{display:block;font-size:11px;opacity:.75;margin-top:3px;text-align:right}
 .chat-envio{display:flex;gap:10px;padding:12px;border-top:1px solid var(--borda);align-items:flex-end}
 .chat-envio textarea{flex:1;resize:none;min-height:42px;max-height:120px}
+
+/* ---------- Chat flutuante (Lote 16) ---------- */
+.chat-flutuante{position:fixed;right:20px;bottom:84px;z-index:80;width:52px;height:52px;border-radius:50%;background:var(--superficie);border:1px solid var(--borda);color:var(--primario);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(0,0,0,.45);cursor:pointer}
+.chat-flutuante:hover{background:var(--primario);border-color:var(--primario);color:#fff}
 @media (max-width:720px){.chat-shell{grid-template-columns:1fr;height:auto;min-height:0}.chat-mensagens{height:50vh}.chat-contatos{max-height:200px}}

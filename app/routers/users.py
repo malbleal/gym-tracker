@@ -1,6 +1,6 @@
 ﻿import random
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_
@@ -23,12 +23,21 @@ from app.models import (
 )
 from app.routers.subscriptions import PERIODO_MESES, add_months
 from app.routers.workouts import serialize_plan
-from app.schemas.users import AdminActionIn, LinkDecisionIn, ProfessorLinkIn
+from app.schemas.users import AdminActionIn, AnuncioIn, LinkDecisionIn, ProfessorLinkIn
 
 router = APIRouter(tags=["Usuários"])
 
 # Sem caracteres ambíguos (0/1/I/O), igual ao lib/codes.ts do app original
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+# Lote 17: níveis do lembrete de vencimento do Pro. Títulos únicos por nível —
+# são eles que garantem o anti-duplicidade (cada nível sai uma vez por vigência).
+LEMBRETES_ASSINATURA = (
+    (0, "Sua assinatura expira hoje"),
+    (1, "Sua assinatura expira amanhã"),
+    (3, "Sua assinatura expira em 3 dias"),
+    (7, "Sua assinatura expira em 7 dias"),
+)
 
 
 def generate_teacher_code(db: Session) -> str:
@@ -50,6 +59,65 @@ def notificar(db: Session, user_id: str, title: str, body: str = "", url: str = 
             url=(url or "")[:300] or None,
         )
     )
+
+
+def _lembrete_assinatura(db: Session, user: User) -> None:
+    """Lote 17: cria o lembrete de vencimento do Pro, uma vez por nível.
+    Disparado na leitura de /notificacoes (o sininho consulta a cada 30s),
+    então dispensa job agendado. Ignora ADMIN e quem não tem Pro vigente."""
+    if user.role == Role.ADMIN:
+        return
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    if not sub or sub.plan != PlanType.PRO or sub.status == SubStatus.PENDING:
+        return
+    fim = sub.current_period_end
+    if not fim:
+        return
+    agora = datetime.now(timezone.utc).replace(tzinfo=None)
+    if fim <= agora:
+        titulo = "Sua assinatura expirou"
+        ja_tem = (
+            db.query(Notification)
+            .filter(
+                Notification.user_id == user.id,
+                Notification.title == titulo,
+                Notification.created_at >= fim,
+            )
+            .first()
+        )
+        if not ja_tem:
+            notificar(
+                db, user.id, titulo,
+                "Seu período Pro terminou. Renove em Minha Assinatura para voltar aos benefícios.",
+                "/minha-assinatura",
+            )
+            db.commit()
+        return
+    dias_restantes = (fim - agora).days
+    for dias, titulo in LEMBRETES_ASSINATURA:
+        if dias_restantes > dias:
+            continue
+        # Janela do nível: vale desde fim - dias. Se o lembrete deste nível já
+        # saiu nesta vigência, não repete (título único por nível impede que um
+        # bloqueie o outro).
+        janela = fim - timedelta(days=dias)
+        ja_tem = (
+            db.query(Notification)
+            .filter(
+                Notification.user_id == user.id,
+                Notification.title == titulo,
+                Notification.created_at >= janela,
+            )
+            .first()
+        )
+        if not ja_tem:
+            notificar(
+                db, user.id, titulo,
+                "Renove o plano Pro em Minha Assinatura para não perder os benefícios.",
+                "/minha-assinatura",
+            )
+            db.commit()
+        break
 
 
 def serialize_teacher_ref(u: User | None) -> dict | None:
@@ -126,7 +194,6 @@ def student_detail(student_id: str, db: Session = Depends(get_db), user: User = 
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Aluno não encontrado")
     if user.role != Role.ADMIN and student.teacher_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Aluno não vinculado a você.")
-
     plans = (
         db.query(WorkoutPlan)
         .options(
@@ -158,7 +225,6 @@ def my_teacher(db: Session = Depends(get_db), user: User = Depends(get_current_u
     if user.teacher_id:
         t = db.query(User).filter(User.id == user.teacher_id).first()
         teacher_ref = serialize_teacher_ref(t)
-
     pedidos = (
         db.query(LinkRequest)
         .filter(LinkRequest.student_id == user.id, LinkRequest.status == "PENDING")
@@ -170,7 +236,6 @@ def my_teacher(db: Session = Depends(get_db), user: User = Depends(get_current_u
     if ids_professores:
         for t in db.query(User).filter(User.id.in_(ids_professores)).all():
             professores[t.id] = t
-
     return {
         "teacher": teacher_ref,
         "linkedToAdmin": teacher_ref is None or teacher_ref["role"] == "ADMIN",
@@ -195,14 +260,11 @@ def link_teacher(
     """Aluno valida o código ou cria um pedido de vínculo para aprovação do professor."""
     if user.role != Role.ALUNO:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Apenas alunos podem vincular-se a um professor.")
-
     code = (payload.code or "").strip().upper()
     if not code:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Informe o código do professor.")
-
     if payload.action not in ("validate", "transfer"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ação inválida")
-
     teacher = db.query(User).filter(User.teacher_code == code).first()
     if not teacher or teacher.role != Role.PROFESSOR:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Código inválido. Verifique com seu professor.")
@@ -210,10 +272,8 @@ def link_teacher(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este professor não está disponível no momento.")
     if teacher.id == user.teacher_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Você já está vinculado a este professor.")
-
     if payload.action == "validate":
         return {"ok": True, "teacher": {"id": teacher.id, "name": teacher.name}}
-
     # Lote 13: transferir agora CRIA UM PEDIDO pendente. O vinculo so é efetivado
     # quando o professor aprova, em /vinculos/solicitacoes.
     ja_pendente = (
@@ -242,7 +302,6 @@ def listar_solicitacoes(db: Session = Depends(get_db), user: User = Depends(get_
     """Pedidos de vínculo pendentes direcionados ao professor autenticado."""
     if user.role != Role.PROFESSOR:
         return []  # pedidos so existem para professores (codigos GYM-XXXXXX)
-
     pedidos = (
         db.query(LinkRequest)
         .filter(LinkRequest.teacher_id == user.id, LinkRequest.status == "PENDING")
@@ -254,7 +313,6 @@ def listar_solicitacoes(db: Session = Depends(get_db), user: User = Depends(get_
     if ids_alunos:
         for a in db.query(User).options(selectinload(User.teacher)).filter(User.id.in_(ids_alunos)).all():
             alunos[a.id] = a
-
     saida = []
     for p in pedidos:
         a = alunos.get(p.student_id)
@@ -282,19 +340,16 @@ def responder_solicitacao(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Apenas professores respondem solicitações.")
     if payload.decision not in ("accept", "reject"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Decisão inválida.")
-
     pedido = db.query(LinkRequest).filter(LinkRequest.id == request_id).first()
     if not pedido or pedido.status != "PENDING":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Solicitação não encontrada (ou já respondida).")
     if pedido.teacher_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solicitação não é para você.")
-
     aluno = db.query(User).filter(User.id == pedido.student_id).first()
     if not aluno:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Aluno não encontrado.")
     if aluno.role != Role.ALUNO:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Esta conta não é mais um aluno.")
-
     if payload.decision == "accept":
         if user.status != AccountStatus.ACTIVE or not user.teacher_code_active:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Seu código está pausado. Reative-o antes de aceitar novos alunos.")
@@ -315,7 +370,6 @@ def responder_solicitacao(
     else:
         pedido.status = "REJECTED"
         notificar(db, aluno.id, "Pedido recusado", f"Prof. {user.name} não aceitou o pedido de vínculo agora.", "/painel")
-
     pedido.responded_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     return {"ok": True}
@@ -324,6 +378,8 @@ def responder_solicitacao(
 @router.get("/notificacoes")
 def listar_notificacoes(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Últimas 30 notificações do usuário + contagem de não lidas."""
+    # Lote 17: antes de listar, avalia se tocou lembrete de vencimento do Pro.
+    _lembrete_assinatura(db, user)
     itens = (
         db.query(Notification)
         .filter(Notification.user_id == user.id)
@@ -376,7 +432,6 @@ def admin_list_users(
     """Lista de usuários com busca e filtros — somente ADMIN."""
     if user.role != Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não autorizado")
-
     query = db.query(User).options(
         selectinload(User.teacher),
         selectinload(User.subscription),
@@ -394,7 +449,6 @@ def admin_list_users(
         if digitos:
             condicoes.append(User.cpf.like(f"%{digitos}%"))
         query = query.filter(or_(*condicoes))
-
     users = query.order_by(User.role.asc(), User.created_at.desc()).all()
     return [serialize_user_full(u) for u in users]
 
@@ -409,18 +463,15 @@ def admin_user_action(
     """Ações administrativas sobre um usuário — somente ADMIN."""
     if user.role != Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não autorizado")
-
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
-
     action = payload.action
     # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel, senha ou plano alterados
     if target.role == Role.ADMIN and action in (
         "promote", "demote", "activate", "deactivate", "set_role", "reset_password", "set_plan",
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não é permitido alterar uma conta ADMIN.")
-
     if action == "promote":
         if target.role == Role.PROFESSOR:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Usuário já é professor.")
@@ -464,7 +515,6 @@ def admin_user_action(
         periodo = (payload.period or "").upper()
         if periodo not in ("FREE",) + tuple(PERIODO_MESES):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Plano inválido.")
-
         agora = datetime.now(timezone.utc).replace(tzinfo=None)
         sub = db.query(Subscription).filter(Subscription.user_id == target.id).first()
         if periodo == "FREE":
@@ -489,7 +539,37 @@ def admin_user_action(
         target.password_hash = hash_password(nova)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ação inválida")
-
     db.commit()
     db.refresh(target)
     return serialize_user_full(target)
+
+
+@router.post("/admin/anuncios")
+def admin_criar_anuncio(
+    payload: AnuncioIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Aviso coletivo de mão única (Lote 17): cria uma notificação no sininho de
+    vários usuários de uma vez. Sem url — não é clicável e não tem resposta."""
+    if user.role != Role.ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Não autorizado")
+    titulo = (payload.title or "").strip()
+    if not titulo:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Informe o título do aviso.")
+    alvo = (payload.audience or "todos").strip().lower()
+    if alvo not in ("todos", "alunos", "professores"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Público inválido.")
+    query = db.query(User).filter(User.status == AccountStatus.ACTIVE)
+    if alvo == "alunos":
+        query = query.filter(User.role == Role.ALUNO)
+    elif alvo == "professores":
+        query = query.filter(User.role == Role.PROFESSOR)
+    total = 0
+    for destinatario in query.all():
+        if destinatario.id == user.id:
+            continue  # o próprio remetente não recebe o próprio aviso
+        notificar(db, destinatario.id, titulo, payload.body or "")
+        total += 1
+    db.commit()
+    return {"ok": True, "enviados": total}
