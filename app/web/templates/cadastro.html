@@ -3,7 +3,7 @@
 {% block conteudo %}
 <div class="caixa-auth larga">
   <h1>Criar conta</h1>
-  <p class="mudo centro">Comece no plano Free. Depois você pode se vincular a um professor pelo código dele.</p>
+  <p class="mudo centro">Comece no plano Free. Se você já tem o código de um professor, informe abaixo para ele montar e acompanhar suas fichas.</p>
   {% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
   <form method="post" action="/cadastro" class="formulario">
     <label>Nome completo
@@ -22,6 +22,10 @@
                value="{{ valores.get('phone', '') }}" placeholder="(00) 00000-0000">
       </label>
     </div>
+    <label>Código do professor <span class="mudo">(opcional)</span>
+      <input type="text" name="codigo_professor" value="{{ valores.get('codigo_professor', '') }}"
+             placeholder="GYM-XXXXXX" style="text-transform:uppercase;">
+    </label>
     <label>Senha
       <input type="password" name="password" required>
     </label>

@@ -2,4 +2,4 @@
 .venv/
 __pycache__/
 *.py[cod]
-.pytest_cache/.abacus.donotdelete
+.pytest_cache/

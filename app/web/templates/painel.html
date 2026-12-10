@@ -6,6 +6,9 @@
   <p class="mudo">Visão geral da sua conta</p>
 </div>
 
+{% if ok %}<div class="alerta-aviso">{{ ok }}</div>{% endif %}
+{% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+
 <div class="cartelas">
   <div class="cartao cartela">
     <span class="cartela-rotulo">Assinatura</span>
@@ -26,6 +29,38 @@
 
 {% if assinatura.get('pendingPix') %}
 <div class="alerta-aviso">PIX pendente de confirmação. O plano Pro libera assim que o pagamento for confirmado.</div>
+{% endif %}
+
+{% if usuario.get('role') == 'ALUNO' %}
+<div class="cartao">
+  <h3>Meu professor</h3>
+  {% if vinculo.get('teacher') %}
+  <p style="margin:.2rem 0 .5rem;">Você treina com <strong>{{ vinculo.get('teacher', {}).get('name') }}</strong>
+    {% if vinculo.get('teacher', {}).get('role') == 'ADMIN' %}<span class="badge badge-neutro">Administrador</span>{% endif %}
+  </p>
+  <p class="mudo" style="margin:.2rem 0 .7rem;">Quer trocar de professor? Informe abaixo o código do novo (GYM-XXXXXX) — suas fichas e histórico ficam intactos.</p>
+  {% else %}
+  <p class="mudo" style="margin:.2rem 0 .7rem;">Informe o código do seu professor (GYM-XXXXXX) para que ele monte e acompanhe suas fichas. Sem código, sua conta fica sob o Administrador da academia.</p>
+  {% endif %}
+
+  {% if vincular_nome %}
+  <div class="alerta-aviso">
+    Código válido para <strong>{{ vincular_nome }}</strong>. Confirmar o vínculo?
+    <form method="post" action="/painel/vinculo" style="margin-top:.5rem;">
+      <input type="hidden" name="codigo" value="{{ vincular_codigo }}">
+      <input type="hidden" name="acao" value="transfer">
+      <button type="submit" class="btn btn-primario btn-pequeno">Confirmar vínculo com {{ vincular_nome }}</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/painel/vinculo" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+    <label class="rotulo-campo">Código do professor
+      <input type="text" name="codigo" placeholder="GYM-XXXXXX" style="text-transform:uppercase;">
+    </label>
+    <button type="submit" class="btn btn-fantasma">Verificar código</button>
+  </form>
+</div>
 {% endif %}
 
 <h2>Suas fichas</h2>
