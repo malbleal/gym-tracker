@@ -209,9 +209,12 @@ async def pagina_treinos(request: Request, ok: str = "", erro: str = ""):
                 falhou = True
         else:
             falhou = True
+    alunos: list = []
+    if role != "ALUNO":
+        alunos = await _lista_alunos(token)
     return templates.TemplateResponse(
         request, "treinos.html",
-        {"usuario": usuario, "fichas": fichas, "ok": ok, "erro": erro, "falhou": falhou},
+        {"usuario": usuario, "fichas": fichas, "alunos": alunos, "ok": ok, "erro": erro, "falhou": falhou},
     )
 
 
@@ -456,3 +459,34 @@ async def excluir_ficha(request: Request, id_ficha: str):
     if resp.status_code == 200:
         return _voltar(ok="Ficha excluída.")
     return _voltar(erro=detalhe_do_erro(resp, "Não foi possível excluir a ficha."))
+
+
+@router.post("/treinos/{id_ficha}/clonar")
+async def clonar_ficha(request: Request, id_ficha: str):
+    """Replica a ficha (nome, notas e exercicios) para si mesmo ou para um aluno. (Lote 15b)"""
+    token, usuario = await _guarda(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    form = await request.form()
+    nome = str(form.get("nome") or "").strip()
+    aluno_id = str(form.get("aluno") or "").strip()
+
+    corpo: dict = {}
+    if nome:
+        corpo["nome"] = nome
+    if aluno_id and aluno_id != usuario.get("id"):
+        corpo["studentId"] = aluno_id
+    try:
+        resp = await chamar_api("POST", f"/plans/{id_ficha}/clonar", token=token, json=corpo)
+    except Exception:
+        return _voltar(erro="Servidor indisponível. Verifique o uvicorn na porta 8000.")
+    if resp.status_code == 201:
+        try:
+            dados = resp.json()
+        except Exception:
+            dados = {}
+        nome_novo = (dados or {}).get("name") or nome or "cópia"
+        return _voltar(ok=f"Ficha '{nome_novo}' criada a partir da cópia.")
+    return _voltar(erro=detalhe_do_erro(resp, "Não foi possível clonar a ficha."))

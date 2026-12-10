@@ -47,7 +47,16 @@
 
 {% if not falhou %}
 
-{% if plano != 'PRO' %}
+{% if eh_professor %}
+<div class="abas" role="tablist" aria-label="Assinatura">
+  <button type="button" class="aba ativa" data-aba="minha" role="tab" aria-selected="true">Minha Assinatura</button>
+  <button type="button" class="aba" data-aba="pro" role="tab" aria-selected="false">Plano Professor PRO</button>
+</div>
+{% endif %}
+
+<section id="aba-minha">
+
+{% if not eh_professor and plano != 'PRO' %}
 <div class="as-card as-hero">
   <span class="as-selo">🐔 GymTracker Pro</span>
   <h2>Treine com acompanhamento profissional</h2>
@@ -73,15 +82,20 @@
 
 <div class="as-card">
   <div class="as-linha"><span class="as-rotulo">Plano</span>
-    <span class="as-valor">{% if plano == 'PRO' %}<span class="as-badge as-verde">Pro</span>{% else %}<span class="as-badge as-cinza">Free</span>{% endif %}</span></div>
+    <span class="as-valor">{% if eh_professor %}<span class="as-badge as-verde">{{ rotulo_professor }}</span>
+    {% elif plano == 'PRO' %}<span class="as-badge as-verde">Pro</span>{% else %}<span class="as-badge as-cinza">Free</span>{% endif %}</span></div>
+  {% if not eh_professor %}
   <div class="as-linha"><span class="as-rotulo">Situação</span><span class="as-valor">{{ rotulo_status }}</span></div>
   {% if plano == 'PRO' and periodo_fmt %}
   <div class="as-linha"><span class="as-rotulo">Válido até</span><span class="as-valor">{{ periodo_fmt }}</span></div>
   {% endif %}
   <div class="as-linha"><span class="as-rotulo">Fichas</span><span class="as-valor">{{ fichas_uso }} de {{ fichas_limite }}</span></div>
+  {% else %}
+  <div class="as-linha"><span class="as-rotulo">Fichas</span><span class="as-valor">Ilimitadas</span></div>
+  {% endif %}
 </div>
 
-{% if plano != 'PRO' %}
+{% if not eh_professor and plano != 'PRO' %}
 <div class="as-planos">
   {% for p in planos %}
   <div class="as-plano{% if p.codigo == 'MONTHLY' %} destaque{% endif %}">
@@ -131,7 +145,7 @@
 </div>
 {% endif %}
 
-{% if plano == 'PRO' %}
+{% if not eh_professor and plano == 'PRO' %}
 <div class="as-card">
   {% if status_sub == 'CANCELED' %}
   <p style="margin:.2rem 0;">Assinatura cancelada. Você mantém o Pro até <strong>{{ periodo_fmt }}</strong>; depois, o retorno ao plano Free é automático.</p>
@@ -166,6 +180,50 @@
   </form>
 </div>
 {% endif %}
+
+</section>
+
+{% if eh_professor %}
+<section id="aba-pro" hidden>
+  <div class="as-card as-hero">
+    <span class="as-selo">🐔 GymTracker para Professores</span>
+    <h2>Plano Professor PRO</h2>
+    <p>O pacote para quem vive de aula: fichas ilimitadas, vínculo com aprovação, chat com seus alunos e o selo PRO no seu perfil.</p>
+  </div>
+
+  <div class="as-beneficios">
+    <div class="as-beneficio"><span class="icone">♾️</span>
+      <h3>Fichas ilimitadas</h3>
+      <p>Crie quantas fichas quiser no seu perfil e adapte cada cópia antes de mandar para o aluno.</p></div>
+    <div class="as-beneficio"><span class="icone">🤝</span>
+      <h3>Vínculo com aprovação</h3>
+      <p>Você aprova quem treina com você — nenhum aluno fica vinculado sem a sua autorização.</p></div>
+    <div class="as-beneficio"><span class="icone">💬</span>
+      <h3>Chat e notificações</h3>
+      <p>Converse com seus alunos e receba avisos de solicitações e mensagens na hora.</p></div>
+    <div class="as-beneficio"><span class="icone">📈</span>
+      <h3>Evolução dos treinos</h3>
+      <p>O histórico das sessões fica registrado, aluno por aluno, para acompanhar a constância.</p></div>
+  </div>
+
+  {% if (usuario.get('tipoProfessor') or 'PARCERIA') == 'PRO' %}
+  <div class="as-card">
+    <div class="as-linha"><span class="as-rotulo">Situação</span>
+      <span class="as-valor"><span class="as-badge as-verde">Você já é Professor PRO</span></span></div>
+    <p class="as-mudo" style="margin:.7rem 0 0;">O valor próprio da assinatura do Professor PRO será definido pelo administrador em breve. Enquanto isso, você segue com todos os recursos liberados.</p>
+  </div>
+  {% else %}
+  <div class="as-card">
+    <h2 class="as-titulo">Contratar o Professor PRO</h2>
+    <p class="as-mudo">A mensalidade própria do Professor PRO ainda será definida pelo administrador. Deixe seu pedido registrado: o administrador recebe um aviso na hora e ativa o seu plano em <strong>Usuários</strong>.</p>
+    <form method="post" action="/minha-assinatura/solicitar-pro">
+      <button type="submit" class="btn">Solicitar ativação do Professor PRO</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 {% endif %}
 
 {% if pix %}
@@ -218,5 +276,22 @@
         .catch(function () { /* tenta de novo no proximo ciclo */ });
     }, 5000);
   })();
+  {% if eh_professor %}
+  (function () {
+    var botoes = document.querySelectorAll('.abas .aba');
+    if (!botoes.length) return;
+    botoes.forEach(function (b) {
+      b.addEventListener('click', function () {
+        botoes.forEach(function (o) {
+          var ativo = o === b;
+          o.classList.toggle('ativa', ativo);
+          o.setAttribute('aria-selected', ativo ? 'true' : 'false');
+          var secao = document.getElementById('aba-' + o.getAttribute('data-aba'));
+          if (secao) secao.hidden = !ativo;
+        });
+      });
+    });
+  })();
+  {% endif %}
 </script>
 {% endblock %}

@@ -12,13 +12,22 @@
 <div class="cartelas">
   <div class="cartao cartela">
     <span class="cartela-rotulo">Assinatura</span>
+    {% if usuario.get('role') == 'PROFESSOR' %}
+    <span class="cartela-valor">{{ 'Professor Pro' if (usuario.get('tipoProfessor') or 'PARCERIA') == 'PRO' else 'Professor Parceria' }}</span>
+    {% else %}
     <span class="cartela-valor">{{ {'FREE': 'Free', 'PRO': 'Pro'}.get(assinatura.get('plan', ''), assinatura.get('plan', '') or '—') }}</span>
+    {% endif %}
     <span class="badge">{{ {'ACTIVE': 'Ativa', 'PENDING': 'Pendente', 'CANCELED': 'Cancelada', 'EXPIRED': 'Expirada'}.get(assinatura.get('status', ''), assinatura.get('status', '') or '—') }}</span>
   </div>
   <div class="cartao cartela">
     <span class="cartela-rotulo">Fichas</span>
+    {% if usuario.get('role') == 'PROFESSOR' %}
+    <span class="cartela-valor">Ilimitadas</span>
+    <span class="mudo">plano Professor</span>
+    {% else %}
     <span class="cartela-valor">{{ fichas|length }}{% if assinatura.get('limit') %} <small>de {{ assinatura.get('limit') }}</small>{% endif %}</span>
     <span class="mudo">limite do seu plano</span>
+    {% endif %}
   </div>
   <div class="cartao cartela">
     <span class="cartela-rotulo">Perfil</span>

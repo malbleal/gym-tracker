@@ -78,7 +78,8 @@ class User(Base):
 
     teacher_code: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     teacher_code_active: Mapped[bool] = mapped_column(Boolean, default=True)
-
+    tipo_professor: Mapped[str | None] = mapped_column(String(20), default="PARCERIA")  # Lote 15a: PARCERIA | PRO (so para PROFESSOR)
+    
     teacher_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )

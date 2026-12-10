@@ -15,6 +15,7 @@ class AdminActionIn(BaseModel):
     new_role: str | None = None
     new_password: str | None = None
     period: str | None = None  # set_plan: FREE | MONTHLY | QUARTERLY | YEARLY
+    teacher_type: str | None = None  # set_teacher_type: PARCERIA | PRO (Lote 15a)
 
 
 class AnuncioIn(BaseModel):

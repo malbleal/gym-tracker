@@ -86,7 +86,10 @@ async def usuario_logado(token: str) -> Optional[dict]:
     dados = resp.json()
     if not isinstance(dados, dict):
         return None
-    if dados.get("role") == "ADMIN":
+    if dados.get("role") in ("ADMIN", "PROFESSOR"):
+        # Lote 15a: professores (Parceria e Pro) têm os recursos Pro — "quase tudo
+        # que o ADMIN tem", menos a área de Usuários e os exercícios de outros
+        # professores. ADMIN continua hardcode True.
         dados["pro_ativo"] = True
     else:
         dados["pro_ativo"] = False

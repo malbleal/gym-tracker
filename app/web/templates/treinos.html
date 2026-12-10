@@ -19,7 +19,7 @@
   <div class="cartao cartao-ficha">
     <div class="linha-entre">
       <h3>{{ f.nome }}</h3>
-      <span class="badge">{{ f.sessoes }} sessão{{ 'ões' if f.sessoes != 1 else '' }}</span>
+      <span class="badge">{{ f.sessoes }} sess{{ 'ão' if f.sessoes == 1 else 'ões' }}</span>
     </div>
     {% if f.primeiros %}
     <div class="chips-mini">
@@ -32,12 +32,33 @@
       <a class="btn btn-primario btn-pequeno" href="/treinos/{{ f.id }}">Ver ficha</a>
       {% if f.pode_gerenciar %}
       <a class="btn btn-fantasma btn-pequeno" href="/treinos/{{ f.id }}/editar">Editar</a>
+      <button type="button" class="btn btn-fantasma btn-pequeno" onclick="alternarClone('{{ f.id }}')">Clonar</button>
       <form method="post" action="/treinos/{{ f.id }}/excluir" class="inline"
             onsubmit="return confirm('Excluir esta ficha? As sessões já registradas dela também serão excluídas.')">
         <button type="submit" class="btn btn-perigo btn-pequeno">Excluir</button>
       </form>
       {% endif %}
     </div>
+    {% if f.pode_gerenciar %}
+    <div class="oculto" id="clone-{{ f.id }}">
+      <form method="post" action="/treinos/{{ f.id }}/clonar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px;">
+        <label class="rotulo-campo">Nome da cópia
+          <input type="text" name="nome" value="{{ f.nome }} (cópia)" required style="width:220px;">
+        </label>
+        {% if alunos %}
+        <label class="rotulo-campo">Para quem
+          <select name="aluno" style="width:240px;">
+            <option value="">Mesmo dono atual</option>
+            {% for a in alunos %}
+            <option value="{{ a.id }}">{{ a.nome or a.email }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endif %}
+        <button type="submit" class="btn btn-primario btn-pequeno">Criar cópia</button>
+      </form>
+    </div>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -47,4 +68,11 @@
   <p class="mudo">Crie a primeira ficha com o botão “+ Nova ficha”, ou aguarde seu professor montar uma para você.</p>
 </div>
 {% endif %}
+
+<script>
+  function alternarClone(id) {
+    var alvo = document.getElementById('clone-' + id);
+    if (alvo) alvo.classList.toggle('oculto');
+  }
+</script>
 {% endblock %}

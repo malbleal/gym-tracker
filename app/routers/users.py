@@ -158,6 +158,7 @@ def serialize_user_full(u: User) -> dict:
         "emailVerified": u.email_verified.isoformat() if u.email_verified else None,
         "teacherCode": u.teacher_code,
         "teacherCodeActive": u.teacher_code_active,
+        "tipoProfessor": u.tipo_professor,  # Lote 15a: PARCERIA | PRO
         "teacherId": u.teacher_id,
         "createdAt": u.created_at.isoformat() if u.created_at else None,
         "teacher": serialize_teacher_ref(u.teacher),
@@ -487,9 +488,9 @@ def admin_user_action(
     if not target:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
     action = payload.action
-    # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel, senha ou plano alterados
+    # Uma conta ADMIN não pode ser rebaixada, desativada, ter papel, senha, plano ou tipo alterados
     if target.role == Role.ADMIN and action in (
-        "promote", "demote", "activate", "deactivate", "set_role", "reset_password", "set_plan",
+        "promote", "demote", "activate", "deactivate", "set_role", "reset_password", "set_plan", "set_teacher_type",
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Não é permitido alterar uma conta ADMIN.")
     if action == "promote":
@@ -498,12 +499,14 @@ def admin_user_action(
         target.role = Role.PROFESSOR
         target.teacher_code = target.teacher_code or generate_teacher_code(db)
         target.teacher_code_active = True
+        target.tipo_professor = target.tipo_professor or "PARCERIA"  # Lote 15a: novo professor nasce Parceria
     elif action == "demote":
         if target.role != Role.PROFESSOR:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Usuário não é professor.")
         # Rebaixa para ALUNO; alunos vinculados são preservados (podem se revincular depois)
         target.role = Role.ALUNO
         target.teacher_code_active = False
+        target.tipo_professor = None  # deixou de ser professor; o tipo deixa de existir
     elif action == "activate":
         target.status = AccountStatus.ACTIVE
     elif action == "deactivate":
@@ -526,8 +529,10 @@ def admin_user_action(
             if novo == Role.PROFESSOR:
                 target.teacher_code = target.teacher_code or generate_teacher_code(db)
                 target.teacher_code_active = True
+                target.tipo_professor = target.tipo_professor or "PARCERIA"
             elif novo == Role.ALUNO:
                 target.teacher_code_active = False
+                target.tipo_professor = None
     elif action == "set_plan":
         # Concessao manual do plano pelo ADMIN. O Pro manual vale ate o fim do periodo
         # escolhido, contado a partir de agora; depois o retorno ao Free e automatico
@@ -552,6 +557,14 @@ def admin_user_action(
             sub.gateway = "manual"
             sub.gateway_sub_id = None
             sub.current_period_end = add_months(agora, PERIODO_MESES[periodo])
+    elif action == "set_teacher_type":
+        # Lote 15a: Professor Parceria (parceria, sem cobranca) ou Professor Pro (pago).
+        # Mesmas funcionalidades para os dois; a diferenca hoje e apenas comercial.
+        if target.role != Role.PROFESSOR:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Apenas professores possuem tipo.")
+        if payload.teacher_type not in ("PARCERIA", "PRO"):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tipo de professor inválido.")
+        target.tipo_professor = payload.teacher_type
     elif action == "reset_password":
         nova = payload.new_password or ""
         if len(nova) < 6:

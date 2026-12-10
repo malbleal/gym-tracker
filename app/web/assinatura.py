@@ -100,11 +100,18 @@ async def pagina_assinatura(request: Request, ok: str = "", erro: str = "", stat
         for codigo in PERIODO_ROTULO
     }
 
+    # Lote 15a: professor nao compra Pro de aluno — o plano dele e "Professor"
+    # (Parceria ou Pro), com fichas ilimitadas. Sem checkout, sem cancelar.
+    eh_professor = usuario.get("role") == "PROFESSOR"
+    rotulo_professor = "Professor Pro" if (usuario.get("tipoProfessor") or "PARCERIA") == "PRO" else "Professor Parceria"
+
     return templates.TemplateResponse(
         request,
         "assinatura.html",
         {
             "usuario": usuario,
+            "eh_professor": eh_professor,
+            "rotulo_professor": rotulo_professor,
             "plano": dados.get("plan", "FREE"),
             "status_sub": (dados.get("status") or "").upper(),
             "rotulo_status": ROTULO_STATUS.get((dados.get("status") or "").upper(), "—"),
@@ -264,3 +271,34 @@ async def salvar_precos(
             )
 
     return RedirectResponse("/minha-assinatura?ok=" + quote("Preços atualizados."), status_code=303)
+
+
+@router.post("/minha-assinatura/solicitar-pro")
+async def solicitar_pro_web(request: Request):
+    """Professor Parceria pede a ativacao do Professor PRO (Lote 15a)."""
+    token = token_da_requisicao(request)
+    if not token:
+        return RedirectResponse("/login", status_code=303)
+    usuario = await usuario_logado(token)
+    if not usuario:
+        return RedirectResponse("/logout", status_code=303)
+    if usuario.get("role") != "PROFESSOR":
+        return RedirectResponse("/painel", status_code=303)
+
+    try:
+        resp = await chamar_api("POST", "/professor-pro/solicitar", token=token)
+    except httpx.HTTPError:
+        return RedirectResponse(
+            "/minha-assinatura?erro=" + quote("Servidor indisponível. Verifique o uvicorn na porta 8000."),
+            status_code=303,
+        )
+    if resp.status_code == 200:
+        try:
+            msg = resp.json().get("message") or "Solicitação registrada! O administrador recebeu um aviso."
+        except Exception:
+            msg = "Solicitação registrada! O administrador recebeu um aviso."
+        return RedirectResponse("/minha-assinatura?ok=" + quote(msg), status_code=303)
+    return RedirectResponse(
+        "/minha-assinatura?erro=" + quote(detalhe_do_erro(resp, "Não foi possível registrar a solicitação.")),
+        status_code=303,
+    )

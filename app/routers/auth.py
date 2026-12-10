@@ -19,6 +19,7 @@ def user_payload(user: User) -> dict:
         "status": user.status.value,
         "emailVerified": user.email_verified.isoformat() if user.email_verified else None,
         "plan": user.subscription.plan.value if user.subscription else None,
+        "tipoProfessor": user.tipo_professor,  # Lote 15a: so faz sentido para PROFESSOR
     }
 
 

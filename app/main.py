@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 import app.models  # noqa: F401  (garante o registro dos models no metadata)
 from app.core.config import settings
 from app.core.database import get_db
-from app.routers import chat, subscriptions, auth, exercises, users, workouts
+from app.routers import chat, subscriptions, auth, exercises, users, workouts, extras
 
 app = FastAPI(title="GymTracker API", version="0.5.0")
 
@@ -23,6 +23,7 @@ app.include_router(exercises.router)
 app.include_router(workouts.router)
 app.include_router(users.router)
 app.include_router(chat.router)
+app.include_router(extras.router)
 
 
 @app.get("/health")

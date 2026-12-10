@@ -193,30 +193,34 @@ def create_plan(
             status.HTTP_403_FORBIDDEN, "Você não pode criar fichas para este aluno."
         )
 
-    # Limite de fichas vale para o ALUNO dono da ficha, mesmo quando quem cria e o professor/ADMIN
-    count = db.query(WorkoutPlan).filter(WorkoutPlan.student_id == target_student).count()
-    sub = db.query(Subscription).filter(Subscription.user_id == target_student).first()
-    plan_type = effective_plan_type(sub)
-    limit = PLAN_LIMITS[plan_type]
-    if count >= limit:
-        if plan_type == PlanType.FREE:
-            msg = (
-                f"Você atingiu o limite de {limit} fichas do plano Free. Conheça o plano Pro para criar até {PLAN_LIMITS[PlanType.PRO]} fichas."
-                if target_student == user.id
-                else f"Este aluno atingiu o limite de {limit} fichas do plano Free. Ele precisa assinar o Pro para ter até {PLAN_LIMITS[PlanType.PRO]} fichas."
+    # Limite de fichas vale para o ALUNO dono da ficha, mesmo quando quem cria é o professor/ADMIN.
+    # Lote 15a: professor e ADMIN têm fichas ILIMITADAS no próprio perfil — é a base para
+    # clonar/adaptar fichas e atribuir a alunos depois. Para alunos, mantém Free=3/Pro=10.
+    ilimitado = target_student == user.id and user.role in (Role.PROFESSOR, Role.ADMIN)
+    if not ilimitado:
+        count = db.query(WorkoutPlan).filter(WorkoutPlan.student_id == target_student).count()
+        sub = db.query(Subscription).filter(Subscription.user_id == target_student).first()
+        plan_type = effective_plan_type(sub)
+        limit = PLAN_LIMITS[plan_type]
+        if count >= limit:
+            if plan_type == PlanType.FREE:
+                msg = (
+                    f"Você atingiu o limite de {limit} fichas do plano Free. Conheça o plano Pro para criar até {PLAN_LIMITS[PlanType.PRO]} fichas."
+                    if target_student == user.id
+                    else f"Este aluno atingiu o limite de {limit} fichas do plano Free. Ele precisa assinar o Pro para ter até {PLAN_LIMITS[PlanType.PRO]} fichas."
+                )
+            else:
+                msg = f"Limite de {limit} fichas do plano Pro atingido."
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "error": msg,
+                    "limitReached": True,
+                    "plan": plan_type.value,
+                    "limit": limit,
+                    "count": count,
+                },
             )
-        else:
-            msg = f"Limite de {limit} fichas do plano Pro atingido."
-        return JSONResponse(
-            status_code=403,
-            content={
-                "error": msg,
-                "limitReached": True,
-                "plan": plan_type.value,
-                "limit": limit,
-                "count": count,
-            },
-        )
 
     plan = WorkoutPlan(
         name=name,
@@ -280,22 +284,6 @@ def delete_plan(
     db.delete(plan)  # cascata: itens da ficha e sessoes registradas
     db.commit()
     return {"ok": True}
-
-
-@router.get("/sessions")
-def list_sessions(
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    sessions = (
-        db.query(WorkoutSession)
-        .join(WorkoutPlan, WorkoutSession.plan_id == WorkoutPlan.id)
-        .options(selectinload(WorkoutSession.sets), selectinload(WorkoutSession.plan))
-        .filter(WorkoutPlan.student_id == user.id)
-        .order_by(WorkoutSession.started_at.desc())
-        .all()
-    )
-    return [serialize_session(s) for s in sessions]
 
 
 @router.get("/sessions")

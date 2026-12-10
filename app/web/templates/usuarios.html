@@ -83,10 +83,14 @@
             {% else %}—{% endif %}
           </td>
           <td>
-            {{ (u.get('subscription') or {}).get('plan', '—') }}
-            {% if u.get('subscription') %}<br><span class="mudo">{{ u.get('subscription', {}).get('status') }}</span>{% endif %}
-            {% if (u.get('subscription') or {}).get('currentPeriodEnd') %}
-            <br><span class="mudo">até {{ (u.get('subscription', {}).get('currentPeriodEnd') or '')[:10] }}</span>
+            {% if u.get('role') == 'PROFESSOR' %}
+              <span class="badge badge-neutro">{{ 'Professor Pro' if u.get('tipoProfessor') == 'PRO' else 'Professor Parceria' }}</span>
+            {% else %}
+              {{ (u.get('subscription') or {}).get('plan', '—') }}
+              {% if u.get('subscription') %}<br><span class="mudo">{{ u.get('subscription', {}).get('status') }}</span>{% endif %}
+              {% if (u.get('subscription') or {}).get('currentPeriodEnd') %}
+              <br><span class="mudo">até {{ (u.get('subscription', {}).get('currentPeriodEnd') or '')[:10] }}</span>
+              {% endif %}
             {% endif %}
           </td>
           <td>{{ (u.get('createdAt') or '')[:10] }}</td>
@@ -142,6 +146,16 @@
                 {% endif %}
 
                 {% if u.get('role') == 'PROFESSOR' %}
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
+                  <input type="hidden" name="acao" value="set_teacher_type">
+                  <label class="rotulo-campo">Tipo de professor
+                    <select name="tipo_professor">
+                      <option value="PARCERIA"{% if (u.get('tipoProfessor') or 'PARCERIA') == 'PARCERIA' %} selected{% endif %}>Parceria (sem cobrança)</option>
+                      <option value="PRO"{% if u.get('tipoProfessor') == 'PRO' %} selected{% endif %}>Pro (pago)</option>
+                    </select>
+                  </label>
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Salvar tipo</button>
+                </form>
                 <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao">
                   <input type="hidden" name="acao" value="regenerate_code">
                   <button type="submit" class="btn btn-fantasma btn-pequeno">Gerar novo código</button>

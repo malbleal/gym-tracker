@@ -407,6 +407,7 @@ MSG_OK = {
     "set_role": "Papel alterado.",
     "reset_password": "Senha redefinida para a senha padrão do .env.",
     "set_plan": "Plano atualizado.",
+    "set_teacher_type": "Tipo de professor atualizado.",
     "activate": "Conta ativada.",
     "deactivate": "Conta desativada.",
     "regenerate_code": "Novo código de professor gerado.",
@@ -466,6 +467,7 @@ async def acao_admin_usuarios(
     acao: str = Form(""),
     novo_papel: str = Form(""),
     periodo: str = Form(""),
+    tipo_professor: str = Form(""),
 ):
     token = token_da_requisicao(request)
     if not token:
@@ -495,6 +497,11 @@ async def acao_admin_usuarios(
         if periodo.upper() not in PLANOS:
             return RedirectResponse("/admin/usuarios?erro=" + quote("Plano inválido."), status_code=303)
         corpo = {"action": "set_plan", "period": periodo.upper()}
+    elif acao == "set_teacher_type":
+        # Lote 15a: define se o professor e Parceria (sem cobranca) ou Pro (pago)
+        if tipo_professor.upper() not in ("PARCERIA", "PRO"):
+            return RedirectResponse("/admin/usuarios?erro=" + quote("Tipo de professor inválido."), status_code=303)
+        corpo = {"action": "set_teacher_type", "teacher_type": tipo_professor.upper()}
     elif acao in ("activate", "deactivate", "regenerate_code", "toggle_code"):
         corpo = {"action": acao}
     else:
