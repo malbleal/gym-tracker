@@ -16,6 +16,8 @@
       <a href="/painel" {% if request.url.path == '/painel' %}class="ativo"{% endif %}>Painel</a>
       <a href="/treinos" {% if request.url.path.startswith('/treinos') %}class="ativo"{% endif %}>Treinos</a>
 
+      <a href="/chat" id="link-chat" class="oculto{% if request.url.path.startswith('/chat') %} ativo{% endif %}">Chat <span class="menu-badge oculto" id="chat-badge"></span></a>
+
       <div class="menu-item">
         <button type="button" class="menu-btn{% if request.url.path.startswith('/historico') or request.url.path.startswith('/progressao') or request.url.path.startswith('/exercicios') %} ativo{% endif %}">Progresso <span class="menu-seta">▾</span></button>
         <div class="menu-lista">
@@ -29,9 +31,12 @@
 
       {% if usuario.get('role') in ('PROFESSOR', 'ADMIN') %}
       <div class="menu-item">
-        <button type="button" class="menu-btn{% if request.url.path.startswith('/meus-alunos') or request.url.path.startswith('/admin/usuarios') %} ativo{% endif %}">Administração <span class="menu-seta">▾</span></button>
+        <button type="button" class="menu-btn{% if request.url.path.startswith('/meus-alunos') or request.url.path.startswith('/admin/usuarios') or request.url.path.startswith('/solicitacoes') %} ativo{% endif %}">Administração <span class="menu-seta">▾</span></button>
         <div class="menu-lista">
           <a href="/meus-alunos" {% if request.url.path.startswith('/meus-alunos') %}class="ativo"{% endif %}>Meus Alunos</a>
+          {% if usuario.get('role') == 'PROFESSOR' %}
+          <a href="/solicitacoes" {% if request.url.path.startswith('/solicitacoes') %}class="ativo"{% endif %}>Solicitações</a>
+          {% endif %}
           {% if usuario.get('role') == 'ADMIN' %}
           <a href="/admin/usuarios" {% if request.url.path.startswith('/admin/usuarios') %}class="ativo"{% endif %}>Usuários</a>
           {% endif %}
@@ -45,6 +50,19 @@
     </div>
   </div>
 </nav>
+
+<div class="notif-wrap">
+  <div class="notif-painel oculto" id="notif-painel">
+    <div class="notif-topo">Notificações</div>
+    <div class="notif-lista" id="notif-lista">
+      <div class="notif-vazia">Carregando…</div>
+    </div>
+  </div>
+  <button type="button" class="notif-botao" id="notif-botao" aria-label="Notificações">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+    <span class="notif-badge oculto" id="notif-badge"></span>
+  </button>
+</div>
 {% endif %}
 <main class="conteudo">
 {% block conteudo %}{% endblock %}
@@ -93,6 +111,109 @@
     document.addEventListener('click', function () {
       for (var k = 0; k < itens.length; k++) { itens[k].classList.remove('aberto'); }
     });
+  })();
+  (function () {
+    // Notificacoes (Lote 13): sininho flutuante com badge de nao lidas.
+    var botao = document.getElementById('notif-botao');
+    if (!botao) return; // paginas sem login nao tem sininho
+    var painel = document.getElementById('notif-painel');
+    var lista = document.getElementById('notif-lista');
+    var badge = document.getElementById('notif-badge');
+    var aberto = false;
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function fmt_quando(iso) {
+      try {
+        var d = new Date(iso + 'Z');
+        var s = (Date.now() - d.getTime()) / 1000;
+        if (s < 60) return 'agora';
+        if (s < 3600) return 'há ' + Math.floor(s / 60) + ' min';
+        if (s < 86400) return 'há ' + Math.floor(s / 3600) + ' h';
+        return 'há ' + Math.floor(s / 86400) + ' d';
+      } catch (e) { return ''; }
+    }
+
+    function render(d) {
+      var n = d.unread || 0;
+      if (n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.classList.remove('oculto'); }
+      else { badge.classList.add('oculto'); }
+      var itens = d.items || [];
+      if (!itens.length) {
+        lista.innerHTML = '<div class="notif-vazia">Sem notificações por aqui.</div>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < itens.length; i++) {
+        var it = itens[i];
+        html += '<div class="notif-item' + (it.read ? '' : ' nova') + '"'
+             + (it.url ? ' data-url="' + esc(it.url) + '"' : '') + '>'
+             + '<strong>' + esc(it.title) + '</strong>'
+             + (it.body ? '<p>' + esc(it.body) + '</p>' : '')
+             + '<span>' + fmt_quando(it.createdAt) + '</span></div>';
+      }
+      lista.innerHTML = html;
+    }
+
+    function carregar() {
+      fetch('/notificacoes/json')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d) render(d); })
+        .catch(function () {});
+    }
+
+    function marcar_lidas() {
+      fetch('/notificacoes/lidas', { method: 'POST' })
+        .then(function () {
+          badge.classList.add('oculto');
+          var novas = lista.querySelectorAll('.notif-item.nova');
+          for (var i = 0; i < novas.length; i++) novas[i].classList.remove('nova');
+        })
+        .catch(function () {});
+    }
+
+    botao.addEventListener('click', function (e) {
+      e.stopPropagation();
+      aberto = !aberto;
+      painel.classList.toggle('oculto', !aberto);
+      if (aberto) { carregar(); marcar_lidas(); }
+    });
+    document.addEventListener('click', function (e) {
+      if (!aberto || painel.contains(e.target)) return;
+      aberto = false;
+      painel.classList.add('oculto');
+    });
+    lista.addEventListener('click', function (e) {
+      var item = e.target.closest('.notif-item');
+      if (item && item.dataset.url) window.location.href = item.dataset.url;
+    });
+
+    carregar();
+    setInterval(carregar, 30000);
+  })();
+  (function () {
+    // Chat (Lote 14): o link so aparece quando ha vinculo aprovado aluno <-> professor.
+    var link = document.getElementById('link-chat');
+    if (!link) return;
+    var badge = document.getElementById('chat-badge');
+    function atualizarChat() {
+      fetch('/chat/api/disponivel')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          link.classList.toggle('oculto', !d.disponivel);
+          var n = d.naoLidas || 0;
+          if (d.disponivel && n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.classList.remove('oculto'); }
+          else { badge.classList.add('oculto'); }
+        })
+        .catch(function () {});
+    }
+    atualizarChat();
+    setInterval(atualizarChat, 60000);
   })();
 </script>
 </body>

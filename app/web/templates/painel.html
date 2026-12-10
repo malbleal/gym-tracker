@@ -38,18 +38,24 @@
   <p style="margin:.2rem 0 .5rem;">Você treina com <strong>{{ vinculo.get('teacher', {}).get('name') }}</strong>
     {% if vinculo.get('teacher', {}).get('role') == 'ADMIN' %}<span class="badge badge-neutro">Administrador</span>{% endif %}
   </p>
-  <p class="mudo" style="margin:.2rem 0 .7rem;">Quer trocar de professor? Informe abaixo o código do novo (GYM-XXXXXX) — suas fichas e histórico ficam intactos.</p>
+  <p class="mudo" style="margin:.2rem 0 .7rem;">Quer trocar de professor? Informe abaixo o código do novo (GYM-XXXXXX) — suas fichas e histórico ficam intactos. A troca sai quando o novo professor aprovar.</p>
   {% else %}
-  <p class="mudo" style="margin:.2rem 0 .7rem;">Informe o código do seu professor (GYM-XXXXXX) para que ele monte e acompanhe suas fichas. Sem código, sua conta fica sob o Administrador da academia.</p>
+  <p class="mudo" style="margin:.2rem 0 .7rem;">Informe o código do seu professor (GYM-XXXXXX) para que ele monte e acompanhe suas fichas. Sem vínculo aprovado, sua conta fica sob o Administrador da academia.</p>
   {% endif %}
+
+  {% for pedido in (vinculo.get('pendingRequests') or []) %}
+  <div class="alerta-aviso">
+    Aguardando a aprovação de <strong>Prof. {{ (pedido.get('teacher') or {}).get('name') or '—' }}</strong>{% if pedido.get('createdAt') %} <span class="mudo">(pedido enviado em {{ pedido.get('createdAt')[:10] }})</span>{% endif %}.
+  </div>
+  {% endfor %}
 
   {% if vincular_nome %}
   <div class="alerta-aviso">
-    Código válido para <strong>{{ vincular_nome }}</strong>. Confirmar o vínculo?
+    Código válido para <strong>{{ vincular_nome }}</strong>. Enviar o pedido de vínculo? O professor precisará aprovar.
     <form method="post" action="/painel/vinculo" style="margin-top:.5rem;">
       <input type="hidden" name="codigo" value="{{ vincular_codigo }}">
       <input type="hidden" name="acao" value="transfer">
-      <button type="submit" class="btn btn-primario btn-pequeno">Confirmar vínculo com {{ vincular_nome }}</button>
+      <button type="submit" class="btn btn-primario btn-pequeno">Solicitar vínculo com {{ vincular_nome }}</button>
     </form>
   </div>
   {% endif %}

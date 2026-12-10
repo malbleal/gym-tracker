@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block titulo %}Chat &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina">
+  <h1>Chat</h1>
+  <p class="mudo">Conversa direta entre você e {% if usuario.get('role') == 'PROFESSOR' %}seus alunos{% else %}seu professor{% endif %}.</p>
+</div>
+
+{% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+
+<div class="chat-shell">
+  <aside class="chat-contatos" id="chat-contatos"></aside>
+
+  <section class="chat-conversa">
+    <div class="chat-topo" id="chat-topo">Selecione uma conversa</div>
+    <div class="chat-mensagens" id="chat-mensagens"></div>
+    <div class="chat-envio">
+      <textarea id="chat-texto" rows="1" maxlength="2000" placeholder="Escreva uma mensagem… (Enter envia, Shift+Enter quebra linha)"></textarea>
+      <button type="button" id="chat-enviar" class="btn btn-primario">Enviar</button>
+    </div>
+  </section>
+</div>
+
+<script type="application/json" id="chat-dados">{{ {"contatos": contatos, "ativo": ativo} | tojson }}</script>
+
+<script>
+  (function () {
+    var dados = JSON.parse(document.getElementById('chat-dados').textContent);
+    var contatos = dados.contatos || [];
+    var ativo = dados.ativo || '';
+    var elContatos = document.getElementById('chat-contatos');
+    var elTopo = document.getElementById('chat-topo');
+    var elMensagens = document.getElementById('chat-mensagens');
+    var elTexto = document.getElementById('chat-texto');
+    var btn = document.getElementById('chat-enviar');
+    var ultimoHtml = '';
+    var ultimoContatos = '';
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function dataDe(iso) { try { return new Date(iso + 'Z'); } catch (e) { return null; } }
+
+    function fmtHora(d) {
+      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function fmtDia(d) {
+      var hoje = new Date();
+      var ontem = new Date(); ontem.setDate(hoje.getDate() - 1);
+      function dia(x) { return x.toLocaleDateString('pt-BR'); }
+      if (dia(d) === dia(hoje)) return 'Hoje';
+      if (dia(d) === dia(ontem)) return 'Ontem';
+      return dia(d);
+    }
+
+    function renderContatos() {
+      var html = '';
+      for (var i = 0; i < contatos.length; i++) {
+        var c = contatos[i];
+        html += '<button type="button" class="chat-contato' + (c.id === ativo ? ' ativo' : '') + '" data-id="' + esc(c.id) + '">'
+             + '<span class="chat-contato-nome">' + esc(c.name) + '</span>'
+             + '<span class="chat-contato-sub">'
+             + (c.unread > 0 ? '<span class="chat-mini-badge">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : '<span></span>')
+             + '</span></button>';
+      }
+      if (ultimoContatos !== html) {
+        ultimoContatos = html;
+        elContatos.innerHTML = html;
+      }
+    }
+
+    function carregarContatos() {
+      fetch('/chat/api/contatos')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (lista) {
+          if (!lista || !lista.length) return;
+          contatos = lista;
+          renderContatos();
+        })
+        .catch(function () {});
+    }
+
+    function bolhaHtml(it, diaAtual) {
+      var d = dataDe(it.createdAt);
+      var html = '';
+      if (d && diaAtual !== fmtDia(d)) {
+        diaAtual = fmtDia(d);
+        html += '<div class="chat-dia">' + esc(diaAtual) + '</div>';
+      }
+      html += '<div class="bolha ' + (it.mine ? 'minha' : 'dele') + '">'
+           + esc(it.body)
+           + '<span class="bolha-meta">' + (d ? fmtHora(d) : '')
+           + (it.mine ? ' &middot; ' + (it.readAt ? 'lida &#10003;&#10003;' : 'enviada &#10003;') : '')
+           + '</span></div>';
+      return { html: html, dia: diaAtual };
+    }
+
+    function carregarConversa(rolar) {
+      if (!ativo) return;
+      fetch('/chat/api/mensagens/' + encodeURIComponent(ativo))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (conv) {
+          if (!conv) return;
+          var itens = conv.items || [];
+          var html = '';
+          var dia = '';
+          for (var i = 0; i < itens.length; i++) {
+            var b = bolhaHtml(itens[i], dia);
+            html += b.html;
+            dia = b.dia;
+          }
+          if (!itens.length) {
+            html = '<div class="chat-dia">Sem mensagens ainda — diga um oi! 👋</div>';
+          }
+          if (html !== ultimoHtml) {
+            ultimoHtml = html;
+            elMensagens.innerHTML = html;
+            if (rolar) elMensagens.scrollTop = elMensagens.scrollHeight;
+          }
+          // O GET ja marcou como lidas: zera o badge do contato aberto.
+          for (var j = 0; j < contatos.length; j++) {
+            if (contatos[j].id === ativo) contatos[j].unread = 0;
+          }
+          renderContatos();
+          elTopo.textContent = conv.peer ? conv.peer.name : '';
+        })
+        .catch(function () {});
+    }
+
+    function abrir(id) {
+      ativo = id;
+      ultimoHtml = '';
+      var nome = '';
+      for (var i = 0; i < contatos.length; i++) { if (contatos[i].id === id) nome = contatos[i].name; }
+      elTopo.textContent = nome || 'Carregando…';
+      carregarConversa(true);
+      history.replaceState(null, '', '/chat?com=' + encodeURIComponent(id));
+    }
+
+    function enviar() {
+      var texto = elTexto.value.trim();
+      if (!texto || btn.disabled) return;
+      btn.disabled = true;
+      fetch('/chat/api/mensagens/' + encodeURIComponent(ativo), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ mensagem: texto })
+      })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          if (res.ok) { elTexto.value = ''; carregarConversa(true); carregarContatos(); }
+          else { alert((res.d && res.d.erro) || 'Não foi possível enviar.'); }
+        })
+        .catch(function () { alert('Servidor indisponível. Verifique o uvicorn.'); })
+        .finally(function () { btn.disabled = false; elTexto.focus(); });
+    }
+
+    elContatos.addEventListener('click', function (e) {
+      var b = e.target.closest('.chat-contato');
+      if (b) abrir(b.dataset.id);
+    });
+    btn.addEventListener('click', enviar);
+    elTexto.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); }
+    });
+
+    renderContatos();
+    if (ativo) carregarConversa(true);
+    setInterval(function () { carregarContatos(); carregarConversa(false); }, 5000);
+  })();
+</script>
+{% endblock %}

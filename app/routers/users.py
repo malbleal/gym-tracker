@@ -11,6 +11,8 @@ from app.core.deps import get_current_user
 from app.core.security import hash_password
 from app.models import (
     AccountStatus,
+    LinkRequest,
+    Notification,
     PlanType,
     Role,
     Subscription,
@@ -21,7 +23,7 @@ from app.models import (
 )
 from app.routers.subscriptions import PERIODO_MESES, add_months
 from app.routers.workouts import serialize_plan
-from app.schemas.users import AdminActionIn, ProfessorLinkIn
+from app.schemas.users import AdminActionIn, LinkDecisionIn, ProfessorLinkIn
 
 router = APIRouter(tags=["Usuários"])
 
@@ -36,6 +38,18 @@ def generate_teacher_code(db: Session) -> str:
         if not db.query(User).filter(User.teacher_code == code).first():
             return code
     return "GYM-" + "".join(random.choice(CODE_ALPHABET) for _ in range(8))
+
+
+def notificar(db: Session, user_id: str, title: str, body: str = "", url: str = "") -> None:
+    """Cria uma notificacao in-app (sininho flutuante). Nao faz commit sozinha."""
+    db.add(
+        Notification(
+            user_id=user_id,
+            title=(title or "")[:200],
+            body=(body or "")[:500] or None,
+            url=(url or "")[:300] or None,
+        )
+    )
 
 
 def serialize_teacher_ref(u: User | None) -> dict | None:
@@ -139,15 +153,36 @@ def student_detail(student_id: str, db: Session = Depends(get_db), user: User = 
 
 @router.get("/meu-professor")
 def my_teacher(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Situação atual do vínculo do aluno com seu professor."""
+    """Situação atual do vínculo do aluno com seu professor + pedidos pendentes."""
     teacher_ref = None
     if user.teacher_id:
         t = db.query(User).filter(User.id == user.teacher_id).first()
         teacher_ref = serialize_teacher_ref(t)
+
+    pedidos = (
+        db.query(LinkRequest)
+        .filter(LinkRequest.student_id == user.id, LinkRequest.status == "PENDING")
+        .order_by(LinkRequest.created_at.desc())
+        .all()
+    )
+    ids_professores = [p.teacher_id for p in pedidos]
+    professores: dict[str, User] = {}
+    if ids_professores:
+        for t in db.query(User).filter(User.id.in_(ids_professores)).all():
+            professores[t.id] = t
+
     return {
         "teacher": teacher_ref,
         "linkedToAdmin": teacher_ref is None or teacher_ref["role"] == "ADMIN",
         "role": user.role.value,
+        "pendingRequests": [
+            {
+                "id": p.id,
+                "teacher": serialize_teacher_ref(professores.get(p.teacher_id)),
+                "createdAt": p.created_at.isoformat() if p.created_at else None,
+            }
+            for p in pedidos
+        ],
     }
 
 
@@ -157,7 +192,7 @@ def link_teacher(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Aluno valida ou efetiva a transferência de vínculo pelo código do professor."""
+    """Aluno valida o código ou cria um pedido de vínculo para aprovação do professor."""
     if user.role != Role.ALUNO:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Apenas alunos podem vincular-se a um professor.")
 
@@ -178,12 +213,156 @@ def link_teacher(
 
     if payload.action == "validate":
         return {"ok": True, "teacher": {"id": teacher.id, "name": teacher.name}}
-    if payload.action == "transfer":
-        # Transferir não apaga fichas nem histórico: tudo fica ligado por studentId.
-        user.teacher_id = teacher.id
-        db.commit()
-        return {"ok": True, "teacher": {"id": teacher.id, "name": teacher.name}}
-    raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ação inválida")
+
+    # Lote 13: transferir agora CRIA UM PEDIDO pendente. O vinculo so é efetivado
+    # quando o professor aprova, em /vinculos/solicitacoes.
+    ja_pendente = (
+        db.query(LinkRequest)
+        .filter(
+            LinkRequest.student_id == user.id,
+            LinkRequest.teacher_id == teacher.id,
+            LinkRequest.status == "PENDING",
+        )
+        .first()
+    )
+    if not ja_pendente:
+        db.add(LinkRequest(student_id=user.id, teacher_id=teacher.id))
+        notificar(
+            db, teacher.id,
+            "Novo pedido de vínculo",
+            f"{user.name} solicitou treinar com você.",
+            "/solicitacoes",
+        )
+    db.commit()
+    return {"ok": True, "pending": True, "teacher": {"id": teacher.id, "name": teacher.name}}
+
+
+@router.get("/vinculos/solicitacoes")
+def listar_solicitacoes(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Pedidos de vínculo pendentes direcionados ao professor autenticado."""
+    if user.role != Role.PROFESSOR:
+        return []  # pedidos so existem para professores (codigos GYM-XXXXXX)
+
+    pedidos = (
+        db.query(LinkRequest)
+        .filter(LinkRequest.teacher_id == user.id, LinkRequest.status == "PENDING")
+        .order_by(LinkRequest.created_at.asc())
+        .all()
+    )
+    ids_alunos = [p.student_id for p in pedidos]
+    alunos: dict[str, User] = {}
+    if ids_alunos:
+        for a in db.query(User).options(selectinload(User.teacher)).filter(User.id.in_(ids_alunos)).all():
+            alunos[a.id] = a
+
+    saida = []
+    for p in pedidos:
+        a = alunos.get(p.student_id)
+        if not a or a.role != Role.ALUNO:
+            continue  # conta deixou de ser aluno; o pedido fica sem efeito
+        atual = a.teacher.name if a.teacher else None
+        saida.append({
+            "id": p.id,
+            "student": {"id": a.id, "name": a.name, "email": a.email},
+            "currentTeacher": atual,
+            "createdAt": p.created_at.isoformat() if p.created_at else None,
+        })
+    return saida
+
+
+@router.post("/vinculos/solicitacoes/{request_id}")
+def responder_solicitacao(
+    request_id: str,
+    payload: LinkDecisionIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Professor aceita ou recusa um pedido de vínculo."""
+    if user.role != Role.PROFESSOR:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Apenas professores respondem solicitações.")
+    if payload.decision not in ("accept", "reject"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Decisão inválida.")
+
+    pedido = db.query(LinkRequest).filter(LinkRequest.id == request_id).first()
+    if not pedido or pedido.status != "PENDING":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Solicitação não encontrada (ou já respondida).")
+    if pedido.teacher_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solicitação não é para você.")
+
+    aluno = db.query(User).filter(User.id == pedido.student_id).first()
+    if not aluno:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Aluno não encontrado.")
+    if aluno.role != Role.ALUNO:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Esta conta não é mais um aluno.")
+
+    if payload.decision == "accept":
+        if user.status != AccountStatus.ACTIVE or not user.teacher_code_active:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Seu código está pausado. Reative-o antes de aceitar novos alunos.")
+        aluno.teacher_id = user.id
+        pedido.status = "ACCEPTED"
+        # Os demais pedidos pendentes do mesmo aluno ficam sem efeito
+        for outro in (
+            db.query(LinkRequest)
+            .filter(
+                LinkRequest.student_id == aluno.id,
+                LinkRequest.status == "PENDING",
+                LinkRequest.id != pedido.id,
+            )
+            .all()
+        ):
+            outro.status = "CANCELED"
+        notificar(db, aluno.id, "Vínculo aprovado", f"Prof. {user.name} aceitou seu pedido de vínculo.", "/painel")
+    else:
+        pedido.status = "REJECTED"
+        notificar(db, aluno.id, "Pedido recusado", f"Prof. {user.name} não aceitou o pedido de vínculo agora.", "/painel")
+
+    pedido.responded_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/notificacoes")
+def listar_notificacoes(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Últimas 30 notificações do usuário + contagem de não lidas."""
+    itens = (
+        db.query(Notification)
+        .filter(Notification.user_id == user.id)
+        .order_by(Notification.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    nao_lidas = (
+        db.query(Notification)
+        .filter(Notification.user_id == user.id, Notification.read_at.is_(None))
+        .count()
+    )
+    return {
+        "unread": nao_lidas,
+        "items": [
+            {
+                "id": n.id,
+                "title": n.title,
+                "body": n.body,
+                "url": n.url,
+                "read": n.read_at is not None,
+                "createdAt": n.created_at.isoformat() if n.created_at else None,
+            }
+            for n in itens
+        ],
+    }
+
+
+@router.post("/notificacoes/lidas")
+def marcar_notificacoes_lidas(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Marca todas as notificações do usuário como lidas."""
+    db.query(Notification).filter(
+        Notification.user_id == user.id, Notification.read_at.is_(None)
+    ).update(
+        {"read_at": datetime.now(timezone.utc).replace(tzinfo=None)},
+        synchronize_session=False,
+    )
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/admin/users")

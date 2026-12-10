@@ -6,6 +6,10 @@ class ProfessorLinkIn(BaseModel):
     code: str = ""
 
 
+class LinkDecisionIn(BaseModel):
+    decision: str  # "accept" | "reject"
+
+
 class AdminActionIn(BaseModel):
     action: str
     new_role: str | None = None

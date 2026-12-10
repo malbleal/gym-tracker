@@ -117,9 +117,11 @@ async def fazer_cadastro(
     if resp.status_code not in (200, 201):
         return _cadastro_com_erro(request, detalhe_do_erro(resp, "Não foi possível criar a conta."), valores)
 
-    # Vinculo opcional ao professor pelo codigo: logamos a conta recem-criada em segundo
-    # plano so para chamar o /meu-professor. Se o codigo for invalido ou algo falhar,
-    # a conta ja esta criada e o aluno se vincula depois, no Painel.
+    # Pedido de vinculo pelo codigo: logamos a conta recem-criada em segundo plano
+    # so para chamar o /meu-professor. Lote 13: isso cria um PEDIDO pendente — o
+    # vinculo so é efetivado quando o professor aprovar, em Solicitacoes. Se o
+    # codigo for invalido ou algo falhar, a conta ja esta criada e o aluno solicita
+    # depois, no Painel.
     if valores["codigo_professor"]:
         try:
             login = await chamar_api(
@@ -170,7 +172,7 @@ async def pagina_painel(
     else:
         erro_fichas = True
 
-    # Vinculo do aluno com o professor (cartao "Meu professor")
+    # Vinculo do aluno com o professor (cartao "Meu professor"); inclui pedidos pendentes
     vinculo: dict = {}
     if usuario.get("role") == "ALUNO":
         resp = await chamar_api("GET", "/meu-professor", token=token)
@@ -196,7 +198,7 @@ async def pagina_painel(
 
 @router.post("/painel/vinculo")
 async def painel_vinculo(request: Request, codigo: str = Form(""), acao: str = Form("")):
-    """Aluno valida o codigo (passo 1) e confirma o vinculo (passo 2, acao=transfer)."""
+    """Aluno valida o codigo (passo 1) e solicita o vinculo (passo 2, acao=transfer)."""
     token = token_da_requisicao(request)
     if not token:
         return RedirectResponse("/login", status_code=303)
@@ -235,9 +237,15 @@ async def painel_vinculo(request: Request, codigo: str = Form(""), acao: str = F
     nome_prof = ((dados_resp or {}).get("teacher") or {}).get("name") or "professor"
 
     if passo == "validate":
-        # Mostra o nome do professor e pede confirmacao antes de efetivar
+        # Mostra o nome do professor e pede confirmacao antes de enviar o pedido
         return RedirectResponse(
             "/painel?vincular=" + quote(nome_prof) + "&codigo=" + quote(code),
+            status_code=303,
+        )
+    # Lote 13: transfer cria um pedido; o vinculo sai quando o professor aprovar
+    if (dados_resp or {}).get("pending"):
+        return RedirectResponse(
+            "/painel?ok=" + quote(f"Solicitação enviada ao professor {nome_prof}. O vínculo será efetivado quando ele aprovar."),
             status_code=303,
         )
     return RedirectResponse("/painel?ok=" + quote(f"Vínculo com {nome_prof} realizado!"), status_code=303)
@@ -506,12 +514,18 @@ async def acao_admin_usuarios(
 # Registro das paginas adicionais (mantenha no fim do arquivo).
 from app.web.assinatura import router as assinatura_router  # noqa: E402
 from app.web.alunos import router as alunos_router  # noqa: E402
+from app.web.chat import router as chat_router  # noqa: E402
 from app.web.exercicios import router as exercicios_router  # noqa: E402
 from app.web.historico import router as historico_router  # noqa: E402
+from app.web.notificacoes import router as notificacoes_router  # noqa: E402
+from app.web.solicitacoes import router as solicitacoes_router  # noqa: E402
 from app.web.treinos import router as treinos_router  # noqa: E402
 
 router.include_router(assinatura_router)
 router.include_router(alunos_router)
+router.include_router(chat_router)
 router.include_router(exercicios_router)
 router.include_router(historico_router)
+router.include_router(solicitacoes_router)
+router.include_router(notificacoes_router)
 router.include_router(treinos_router)

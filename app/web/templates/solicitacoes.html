@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitações &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<div class="cabecalho-pagina">
+  <h1>Solicitações de vínculo</h1>
+  <p class="mudo">Alunos que pediram para treinar com você. O vínculo só é efetivado quando você aprova.</p>
+</div>
+
+{% if ok %}<div class="alerta-aviso">{{ ok }}</div>{% endif %}
+{% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
+{% if falhou %}<div class="alerta-erro">Não foi possível carregar as solicitações. Verifique o uvicorn.</div>{% endif %}
+
+{% if pedidos %}
+<div class="cartao">
+  <table>
+    <thead>
+      <tr>
+        <th>Aluno</th>
+        <th>Professor atual</th>
+        <th>Pedido em</th>
+        <th style="text-align:right;">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in pedidos %}
+      <tr>
+        <td>
+          <strong>{{ (p.get('student') or {}).get('name') }}</strong><br>
+          <span class="mudo">{{ (p.get('student') or {}).get('email') }}</span>
+        </td>
+        <td>{{ p.get('atual_fmt') }}</td>
+        <td>{{ p.get('criado_fmt') }}</td>
+        <td>
+          <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+            <form method="post" action="/solicitacoes/{{ p.get('id') }}/acao">
+              <input type="hidden" name="acao" value="aceitar">
+              <button type="submit" class="btn btn-primario btn-pequeno">Aceitar</button>
+            </form>
+            <form method="post" action="/solicitacoes/{{ p.get('id') }}/acao"
+                  onsubmit="return confirm('Recusar o pedido deste aluno? Ele será avisado.');">
+              <input type="hidden" name="acao" value="recusar">
+              <button type="submit" class="btn btn-perigo btn-pequeno">Recusar</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif not falhou %}
+<div class="vazio">
+  <p><strong>Nenhuma solicitação pendente.</strong></p>
+  <p class="mudo">Quando um aluno usar seu código (GYM-XXXXXX), o pedido aparece aqui para você aceitar ou recusar.</p>
+</div>
+{% endif %}
+{% endblock %}
