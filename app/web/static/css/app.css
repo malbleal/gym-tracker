@@ -120,7 +120,7 @@ dialog .formulario{margin-top:16px}
 .as-card .btn-fantasma:hover{background:#eef2ff;color:#312e81}
 
 /* ---------- Notificacoes (sininho flutuante, Lote 13) ---------- */
-.notif-wrap{position:fixed;right:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.notif-wrap{position:fixed;right:20px;bottom:20px;z-index:90;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 .notif-botao{position:relative;width:52px;height:52px;border-radius:50%;border:none;background:var(--primario);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 .notif-botao:hover{background:var(--primario-escuro)}
 .notif-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:999px;background:var(--erro);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
@@ -158,3 +158,6 @@ dialog .formulario{margin-top:16px}
 .chat-flutuante{position:fixed;right:20px;bottom:84px;z-index:80;width:52px;height:52px;border-radius:50%;background:var(--superficie);border:1px solid var(--borda);color:var(--primario);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(0,0,0,.45);cursor:pointer}
 .chat-flutuante:hover{background:var(--primario);border-color:var(--primario);color:#fff}
 @media (max-width:720px){.chat-shell{grid-template-columns:1fr;height:auto;min-height:0}.chat-mensagens{height:50vh}.chat-contatos{max-height:200px}}
+
+/* ---------- Abas como botao (Gerenciar usuarios) ---------- */
+button.aba{background:transparent;border:none;border-bottom:2px solid transparent;font-family:inherit;cursor:pointer}

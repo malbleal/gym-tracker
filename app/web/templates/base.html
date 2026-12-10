@@ -119,13 +119,17 @@
     });
   })();
   (function () {
-    // Notificacoes (Lote 13): sininho flutuante com badge de nao lidas.
+    // Notificacoes (Lote 13) + leitura no clique (Lote 16.1).
+    // Regras: abrir o sininho NAO limpa o contador; o clique na notificacao
+    // navega NA HORA e marca como lida em segundo plano. Se a marcacao falhar,
+    // o polling de 30s reconcilia o contador — o clique nunca fica refem do servidor.
     var botao = document.getElementById('notif-botao');
     if (!botao) return; // paginas sem login nao tem sininho
     var painel = document.getElementById('notif-painel');
     var lista = document.getElementById('notif-lista');
     var badge = document.getElementById('notif-badge');
     var aberto = false;
+    var naoLidas = 0;
 
     function esc(s) {
       return String(s).replace(/[&<>"']/g, function (c) {
@@ -144,10 +148,14 @@
       } catch (e) { return ''; }
     }
 
-    function render(d) {
-      var n = d.unread || 0;
-      if (n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.classList.remove('oculto'); }
+    function atualizar_badge() {
+      if (naoLidas > 0) { badge.textContent = naoLidas > 99 ? '99+' : naoLidas; badge.classList.remove('oculto'); }
       else { badge.classList.add('oculto'); }
+    }
+
+    function render(d) {
+      naoLidas = d.unread || 0;
+      atualizar_badge();
       var itens = d.items || [];
       if (!itens.length) {
         lista.innerHTML = '<div class="notif-vazia">Sem notificações por aqui.</div>';
@@ -157,6 +165,7 @@
       for (var i = 0; i < itens.length; i++) {
         var it = itens[i];
         html += '<div class="notif-item' + (it.read ? '' : ' nova') + '"'
+             + ' data-id="' + esc(it.id) + '"'
              + (it.url ? ' data-url="' + esc(it.url) + '"' : '') + '>'
              + '<strong>' + esc(it.title) + '</strong>'
              + (it.body ? '<p>' + esc(it.body) + '</p>' : '')
@@ -172,12 +181,14 @@
         .catch(function () {});
     }
 
-    function marcar_lidas() {
-      fetch('/notificacoes/lidas', { method: 'POST' })
-        .then(function () {
-          badge.classList.add('oculto');
-          var novas = lista.querySelectorAll('.notif-item.nova');
-          for (var i = 0; i < novas.length; i++) novas[i].classList.remove('nova');
+    function marcar_lida(item) {
+      var id = item.dataset.id;
+      if (!id) return;
+      fetch('/notificacoes/' + encodeURIComponent(id) + '/lida', { method: 'POST' })
+        .then(function (r) {
+          if (!r.ok) return; // falhou: o polling de 30s conserta o contador depois
+          item.classList.remove('nova');
+          if (naoLidas > 0) { naoLidas -= 1; atualizar_badge(); }
         })
         .catch(function () {});
     }
@@ -186,7 +197,7 @@
       e.stopPropagation();
       aberto = !aberto;
       painel.classList.toggle('oculto', !aberto);
-      if (aberto) { carregar(); marcar_lidas(); }
+      if (aberto) { carregar(); } // abrir nao limpa nada: so o clique le
     });
     document.addEventListener('click', function (e) {
       if (!aberto || painel.contains(e.target)) return;
@@ -195,7 +206,9 @@
     });
     lista.addEventListener('click', function (e) {
       var item = e.target.closest('.notif-item');
-      if (item && item.dataset.url) window.location.href = item.dataset.url;
+      if (!item) return;
+      if (item.classList.contains('nova')) { marcar_lida(item); }       // segundo plano
+      if (item.dataset.url) { window.location.href = item.dataset.url; } // navega ja
     });
 
     carregar();

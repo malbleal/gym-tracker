@@ -421,6 +421,26 @@ def marcar_notificacoes_lidas(db: Session = Depends(get_db), user: User = Depend
     return {"ok": True}
 
 
+@router.post("/notificacoes/{notification_id}/lida")
+def marcar_notificacao_lida(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Leitura individual (Lote 16.1): o clique na notificação marca somente ela."""
+    n = (
+        db.query(Notification)
+        .filter(Notification.id == notification_id, Notification.user_id == user.id)
+        .first()
+    )
+    if not n:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notificação não encontrada")
+    if n.read_at is None:
+        n.read_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.commit()
+    return {"ok": True}
+
+
 @router.get("/admin/users")
 def admin_list_users(
     search: str | None = Query(None),

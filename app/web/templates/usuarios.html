@@ -12,180 +12,189 @@
 {% if erro %}<div class="alerta-erro">{{ erro }}</div>{% endif %}
 {% if falhou %}<div class="alerta-erro">Não foi possível carregar os usuários. Verifique o uvicorn.</div>{% endif %}
 
-<div class="cartao">
-  <h3>Aviso coletivo</h3>
-  <p class="mudo">Mensagem de mão única: aparece no sininho dos destinatários e não pode ser respondida.</p>
-  <form method="post" action="/admin/anuncio" class="formulario apertado"
-        onsubmit="return confirm('Enviar este aviso pelo sininho? Não dá para desfazer.');">
-    <label class="rotulo-campo">Título
-      <input type="text" name="titulo" required maxlength="200" placeholder="Ex.: Manutenção no domingo à noite">
-    </label>
-    <label class="rotulo-campo">Mensagem
-      <textarea name="mensagem" maxlength="500" rows="3" placeholder="Opcional — detalhe do aviso"></textarea>
-    </label>
-    <label class="rotulo-campo">Destinatários
-      <select name="alvo">
-        <option value="todos">Todos (alunos e professores)</option>
-        <option value="alunos">Somente alunos</option>
-        <option value="professores">Somente professores</option>
-      </select>
-    </label>
-    <div><button type="submit" class="btn btn-primario">Enviar aviso</button></div>
-  </form>
+<div class="abas" role="tablist" aria-label="Áreas do gerenciamento de usuários">
+  <button type="button" class="aba ativa" data-aba="usuarios" role="tab" aria-selected="true">Usuários</button>
+  <button type="button" class="aba" data-aba="aviso" role="tab" aria-selected="false">Aviso Coletivo</button>
 </div>
 
-<div class="cartao">
-  <form method="get" action="/admin/usuarios" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
-    <label class="rotulo-campo">Buscar
-      <input type="text" name="busca" value="{{ busca }}" placeholder="Nome, e-mail ou CPF">
-    </label>
-    <label class="rotulo-campo">Papel
-      <select name="papel">
-        <option value="">Todos</option>
-        {% for p in papeis %}
-        <option value="{{ p }}"{% if p == papel_f %} selected{% endif %}>{{ p }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label class="rotulo-campo">Situação
-      <select name="status">
-        <option value="">Todas</option>
-        <option value="ACTIVE"{% if status_f == 'ACTIVE' %} selected{% endif %}>Ativo</option>
-        <option value="INACTIVE"{% if status_f == 'INACTIVE' %} selected{% endif %}>Inativo</option>
-      </select>
-    </label>
-    <button type="submit" class="btn btn-fantasma">Filtrar</button>
-  </form>
-</div>
+<section id="aba-usuarios">
+  <div class="cartao">
+    <form method="get" action="/admin/usuarios" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+      <label class="rotulo-campo">Buscar
+        <input type="text" name="busca" value="{{ busca }}" placeholder="Nome, e-mail ou CPF">
+      </label>
+      <label class="rotulo-campo">Papel
+        <select name="papel">
+          <option value="">Todos</option>
+          {% for p in papeis %}
+          <option value="{{ p }}"{% if p == papel_f %} selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="rotulo-campo">Situação
+        <select name="status">
+          <option value="">Todas</option>
+          <option value="ACTIVE"{% if status_f == 'ACTIVE' %} selected{% endif %}>Ativo</option>
+          <option value="INACTIVE"{% if status_f == 'INACTIVE' %} selected{% endif %}>Inativo</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-fantasma">Filtrar</button>
+    </form>
+  </div>
 
-{% if usuarios %}
-<div class="cartao">
-  <table>
-    <thead>
-      <tr>
-        <th>Usuário</th>
-        <th>Papel</th>
-        <th>Situação</th>
-        <th>Vínculo / Código</th>
-        <th>Plano</th>
-        <th>Criado em</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for u in usuarios %}
-      <tr>
-        <td>
-          <strong>{{ u.get('name') }}</strong><br>
-          <span class="mudo">{{ u.get('email') }}</span><br>
-          <span class="mudo">CPF {{ u.get('cpf') }} &middot; {{ u.get('phone') }}</span>
-        </td>
-        <td>
-          {% if u.get('role') == 'ADMIN' %}<span class="badge" style="background:#c62828;color:#fff;">ADMIN</span>
-          {% elif u.get('role') == 'PROFESSOR' %}<span class="badge">PROFESSOR</span>
-          {% else %}<span class="badge badge-neutro">ALUNO</span>{% endif %}
-        </td>
-        <td>
-          {% if u.get('status') == 'ACTIVE' %}<span style="color:#1a7f37;font-weight:700;">Ativo</span>
-          {% else %}<span style="color:#c62828;font-weight:700;">Inativo</span>{% endif %}
-        </td>
-        <td>
-          {% if u.get('role') == 'PROFESSOR' %}
-            <span>{{ u.get('teacherCode') or '—' }}</span>
-            {% if u.get('teacherCodeActive') %}<span class="mudo">(ativo)</span>{% else %}<span class="mudo">(pausado)</span>{% endif %}
-            <br><span class="mudo">{{ u.get('_count', {}).get('students', 0) }} aluno(s)</span>
-          {% elif u.get('teacher') %}
-            Prof. {{ u.get('teacher', {}).get('name') }}
-          {% else %}—{% endif %}
-        </td>
-        <td>
-          {{ (u.get('subscription') or {}).get('plan', '—') }}
-          {% if u.get('subscription') %}<br><span class="mudo">{{ u.get('subscription', {}).get('status') }}</span>{% endif %}
-          {% if (u.get('subscription') or {}).get('currentPeriodEnd') %}
-          <br><span class="mudo">até {{ (u.get('subscription', {}).get('currentPeriodEnd') or '')[:10] }}</span>
-          {% endif %}
-        </td>
-        <td>{{ (u.get('createdAt') or '')[:10] }}</td>
-        <td>
-          {% if u.get('role') == 'ADMIN' %}
-            <span class="mudo">Conta protegida</span>
-          {% else %}
-          <details class="detalhe-gerenciar">
-            <summary class="mudo">Gerenciar</summary>
-            <div class="formulario apertado">
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
-                <input type="hidden" name="acao" value="set_role">
-                <label class="rotulo-campo">Papel
-                  <select name="novo_papel">
-                    {% for p in papeis %}
-                    <option value="{{ p }}"{% if p == u.get('role') %} selected{% endif %}>{{ p }}</option>
-                    {% endfor %}
-                  </select>
-                </label>
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Salvar papel</button>
-              </form>
+  {% if usuarios %}
+  <div class="cartao">
+    <table>
+      <thead>
+        <tr>
+          <th>Usuário</th>
+          <th>Papel</th>
+          <th>Situação</th>
+          <th>Vínculo / Código</th>
+          <th>Plano</th>
+          <th>Criado em</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in usuarios %}
+        <tr>
+          <td>
+            <strong>{{ u.get('name') }}</strong><br>
+            <span class="mudo">{{ u.get('email') }}</span><br>
+            <span class="mudo">CPF {{ u.get('cpf') }} &middot; {{ u.get('phone') }}</span>
+          </td>
+          <td>
+            {% if u.get('role') == 'ADMIN' %}<span class="badge" style="background:#c62828;color:#fff;">ADMIN</span>
+            {% elif u.get('role') == 'PROFESSOR' %}<span class="badge">PROFESSOR</span>
+            {% else %}<span class="badge badge-neutro">ALUNO</span>{% endif %}
+          </td>
+          <td>
+            {% if u.get('status') == 'ACTIVE' %}<span style="color:#1a7f37;font-weight:700;">Ativo</span>
+            {% else %}<span style="color:#c62828;font-weight:700;">Inativo</span>{% endif %}
+          </td>
+          <td>
+            {% if u.get('role') == 'PROFESSOR' %}
+              <span>{{ u.get('teacherCode') or '—' }}</span>
+              {% if u.get('teacherCodeActive') %}<span class="mudo">(ativo)</span>{% else %}<span class="mudo">(pausado)</span>{% endif %}
+              <br><span class="mudo">{{ u.get('_count', {}).get('students', 0) }} aluno(s)</span>
+            {% elif u.get('teacher') %}
+              Prof. {{ u.get('teacher', {}).get('name') }}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {{ (u.get('subscription') or {}).get('plan', '—') }}
+            {% if u.get('subscription') %}<br><span class="mudo">{{ u.get('subscription', {}).get('status') }}</span>{% endif %}
+            {% if (u.get('subscription') or {}).get('currentPeriodEnd') %}
+            <br><span class="mudo">até {{ (u.get('subscription', {}).get('currentPeriodEnd') or '')[:10] }}</span>
+            {% endif %}
+          </td>
+          <td>{{ (u.get('createdAt') or '')[:10] }}</td>
+          <td>
+            {% if u.get('role') == 'ADMIN' %}
+              <span class="mudo">Conta protegida</span>
+            {% else %}
+            <details class="detalhe-gerenciar">
+              <summary class="mudo">Gerenciar</summary>
+              <div class="formulario apertado">
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
+                  <input type="hidden" name="acao" value="set_role">
+                  <label class="rotulo-campo">Papel
+                    <select name="novo_papel">
+                      {% for p in papeis %}
+                      <option value="{{ p }}"{% if p == u.get('role') %} selected{% endif %}>{{ p }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Salvar papel</button>
+                </form>
 
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
-                <input type="hidden" name="acao" value="set_plan">
-                <label class="rotulo-campo">Plano
-                  <select name="periodo">
-                    <option value="FREE">Free (rebaixar)</option>
-                    <option value="MONTHLY">Pro Mensal</option>
-                    <option value="QUARTERLY">Pro Trimestral</option>
-                    <option value="YEARLY">Pro Anual</option>
-                  </select>
-                </label>
-                <button type="submit" class="btn btn-fantasma btn-pequeno"
-                        onclick="return confirm('Aplicar este plano à conta? O Pro manual vale até o fim do período escolhido e depois volta ao Free sozinho.');">Aplicar plano</button>
-              </form>
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" class="linha-acao">
+                  <input type="hidden" name="acao" value="set_plan">
+                  <label class="rotulo-campo">Plano
+                    <select name="periodo">
+                      <option value="FREE">Free (rebaixar)</option>
+                      <option value="MONTHLY">Pro Mensal</option>
+                      <option value="QUARTERLY">Pro Trimestral</option>
+                      <option value="YEARLY">Pro Anual</option>
+                    </select>
+                  </label>
+                  <button type="submit" class="btn btn-fantasma btn-pequeno"
+                          onclick="return confirm('Aplicar este plano à conta? O Pro manual vale até o fim do período escolhido e depois volta ao Free sozinho.');">Aplicar plano</button>
+                </form>
 
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao"
-                    onsubmit="return confirm('Redefinir a senha desta conta para a senha padrão do .env?');">
-                <input type="hidden" name="acao" value="reset_password">
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Redefinir senha (padrão do .env)</button>
-              </form>
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao"
+                      onsubmit="return confirm('Redefinir a senha desta conta para a senha padrão do .env?');">
+                  <input type="hidden" name="acao" value="reset_password">
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Redefinir senha (padrão do .env)</button>
+                </form>
 
-              {% if u.get('status') == 'INACTIVE' %}
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" onsubmit="return confirm('Ativar esta conta?');">
-                <input type="hidden" name="acao" value="activate">
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Ativar conta</button>
-              </form>
-              {% else %}
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" onsubmit="return confirm('Desativar esta conta?');">
-                <input type="hidden" name="acao" value="deactivate">
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Desativar conta</button>
-              </form>
-              {% endif %}
-
-              {% if u.get('role') == 'PROFESSOR' %}
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao">
-                <input type="hidden" name="acao" value="regenerate_code">
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Gerar novo código</button>
-              </form>
-              <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao">
-                <input type="hidden" name="acao" value="toggle_code">
-                {% if u.get('teacherCodeActive') %}
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Pausar código</button>
+                {% if u.get('status') == 'INACTIVE' %}
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" onsubmit="return confirm('Ativar esta conta?');">
+                  <input type="hidden" name="acao" value="activate">
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Ativar conta</button>
+                </form>
                 {% else %}
-                <button type="submit" class="btn btn-fantasma btn-pequeno">Reativar código</button>
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao" onsubmit="return confirm('Desativar esta conta?');">
+                  <input type="hidden" name="acao" value="deactivate">
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Desativar conta</button>
+                </form>
                 {% endif %}
-              </form>
-              {% endif %}
-            </div>
-          </details>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% elif not falhou %}
-<div class="vazio">
-  <p><strong>Nenhum usuário encontrado.</strong></p>
-  <p class="mudo">Ajuste a busca ou os filtros.</p>
-</div>
-{% endif %}
+
+                {% if u.get('role') == 'PROFESSOR' %}
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao">
+                  <input type="hidden" name="acao" value="regenerate_code">
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Gerar novo código</button>
+                </form>
+                <form method="post" action="/admin/usuarios/{{ u.get('id') }}/acao">
+                  <input type="hidden" name="acao" value="toggle_code">
+                  {% if u.get('teacherCodeActive') %}
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Pausar código</button>
+                  {% else %}
+                  <button type="submit" class="btn btn-fantasma btn-pequeno">Reativar código</button>
+                  {% endif %}
+                </form>
+                {% endif %}
+              </div>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not falhou %}
+  <div class="vazio">
+    <p><strong>Nenhum usuário encontrado.</strong></p>
+    <p class="mudo">Ajuste a busca ou os filtros.</p>
+  </div>
+  {% endif %}
+</section>
+
+<section id="aba-aviso" class="oculto">
+  <div class="cartao">
+    <h3>Aviso coletivo</h3>
+    <p class="mudo">Mensagem de mão única: aparece no sininho dos destinatários e não pode ser respondida.</p>
+    <form method="post" action="/admin/anuncio" class="formulario apertado"
+          onsubmit="return confirm('Enviar este aviso pelo sininho? Não dá para desfazer.');">
+      <label class="rotulo-campo">Título
+        <input type="text" name="titulo" required maxlength="200" placeholder="Ex.: Manutenção no domingo à noite">
+      </label>
+      <label class="rotulo-campo">Mensagem
+        <textarea name="mensagem" maxlength="500" rows="3" placeholder="Opcional — detalhe do aviso"></textarea>
+      </label>
+      <label class="rotulo-campo">Destinatários
+        <select name="alvo">
+          <option value="todos">Todos (alunos e professores)</option>
+          <option value="alunos">Somente alunos</option>
+          <option value="professores">Somente professores</option>
+        </select>
+      </label>
+      <div><button type="submit" class="btn btn-primario">Enviar aviso</button></div>
+    </form>
+  </div>
+</section>
 
 <script>
   (function () {
@@ -199,6 +208,33 @@
         }
       });
     }
+  })();
+  (function () {
+    // Abas da página: abre sempre em "Usuários"; "Aviso Coletivo" fica oculta.
+    var botoes = document.querySelectorAll('.abas .aba[data-aba]');
+    var secoes = {
+      usuarios: document.getElementById('aba-usuarios'),
+      aviso: document.getElementById('aba-aviso')
+    };
+
+    function ativar(nome) {
+      for (var i = 0; i < botoes.length; i++) {
+        var ativo = botoes[i].getAttribute('data-aba') === nome;
+        botoes[i].classList.toggle('ativa', ativo);
+        botoes[i].setAttribute('aria-selected', ativo ? 'true' : 'false');
+      }
+      for (var chave in secoes) {
+        if (secoes[chave]) secoes[chave].classList.toggle('oculto', chave !== nome);
+      }
+    }
+
+    for (var i = 0; i < botoes.length; i++) {
+      botoes[i].addEventListener('click', function () {
+        ativar(this.getAttribute('data-aba'));
+      });
+    }
+
+    ativar('usuarios');
   })();
 </script>
 {% endblock %}
