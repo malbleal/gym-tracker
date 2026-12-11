@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}GymTracker{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐔</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐥</text></svg>">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
 {% if usuario %}
 <nav class="topo">
   <div class="topo-conteudo">
-    <a href="/painel" class="logo">🐔 GymTracker</a>
+    <a href="/painel" class="logo">🐥 GymTracker</a>
     <div class="topo-links">
       <a href="/treinos" {% if request.url.path.startswith('/treinos') %}class="ativo"{% endif %}>Treinos</a>
 
@@ -121,12 +121,17 @@
   (function () {
     // Notificacoes (Lote 13) + leitura no clique (Lote 16.1 v3).
     // Regras: abrir o sininho NAO limpa o contador; o clique derruba o contador
-    // NA HORA e marca como lida em segundo plano. O clique navega em seguida, e a
-    // pagina nova pode perguntar ao servidor ANTES do POST de leitura gravar —
-    // era isso que fazia a badge "voltar". Agora o id clicado fica numa fila no
+    // NA HORA e marca como lida em segundo plano. O id clicado fica numa fila no
     // sessionStorage (sobrevive a navegacao, vale por aba): a pagina seguinte ja
     // renderiza com ele descontado e REENVIA a marcacao se o servidor ainda nao
-    // registrou. Se a marcacao falhar de verdade, o polling de 30s reconcilia.
+    // registrou.
+    // Correcoes do bug "notificacoes somem":
+    // 1) A chave da fila inclui o id do usuario — trocar de conta na mesma aba
+    //    nao herda a fila do anterior (era preciso relogin para "voltar").
+    // 2) Cada pendencia tem prazo (2 min): se a marcacao nao for confirmada,
+    //    ela expira e a badge volta a mostrar a verdade, sem sumir para sempre.
+    // 3) Falha de consulta NUNCA apaga o painel: sem resposta boa, mantem o
+    //    ultimo estado. Sessao expirada (401) para o polling.
     var botao = document.getElementById('notif-botao');
     if (!botao) return; // paginas sem login nao tem sininho
     var painel = document.getElementById('notif-painel');
@@ -134,7 +139,8 @@
     var badge = document.getElementById('notif-badge');
     var aberto = false;
     var naoLidas = 0;
-    var CHAVE = 'gt_notif_lidas_pendentes';
+    var CHAVE = 'gt_notif_lidas_pendentes_' + {{ (usuario.get("id", "") if usuario is defined and usuario else "") | tojson }};
+    var PRAZO_PENDENTE = 120000; // 2 minutos por pendencia
 
     function esc(s) {
       return String(s).replace(/[&<>"']/g, function (c) {
@@ -153,21 +159,48 @@
       } catch (e) { return ''; }
     }
 
-    // ---- fila de leituras pendentes (sobrevive a navegacao, por aba) ----
-    function ler_pendentes() {
+    // ---- fila de leituras pendentes (sobrevive a navegacao, por usuario) ----
+    function guardar_entradas(entradas) {
+      try { sessionStorage.setItem(CHAVE, JSON.stringify(entradas)); } catch (e) {}
+    }
+    function ler_entradas() {
       try {
         var p = JSON.parse(sessionStorage.getItem(CHAVE) || '[]');
         return (p instanceof Array) ? p : [];
       } catch (e) { return []; }
     }
+    function ler_pendentes() {
+      // Devolve so as pendencias validas ({id, ts}); expiradas ou no formato
+      // antigo (sem prazo) sao descartadas — a badge volta a contar direito.
+      var agora = Date.now(), validas = [], sujo = false;
+      var entradas = ler_entradas();
+      for (var i = 0; i < entradas.length; i++) {
+        var e = entradas[i];
+        if (e && e.id && (e.ts || 0) > 0 && agora - e.ts < PRAZO_PENDENTE) validas.push(e);
+        else sujo = true;
+      }
+      if (sujo) guardar_entradas(validas);
+      return validas;
+    }
+    function ids_pendentes() {
+      var pendentes = ler_pendentes(), ids = [];
+      for (var i = 0; i < pendentes.length; i++) ids.push(pendentes[i].id);
+      return ids;
+    }
     function guardar_pendente(id) {
-      var p = ler_pendentes();
-      if (p.indexOf(id) === -1) { p.push(id); sessionStorage.setItem(CHAVE, JSON.stringify(p)); }
+      var entradas = ler_entradas();
+      for (var i = 0; i < entradas.length; i++) {
+        if (entradas[i] && entradas[i].id === id) return;
+      }
+      entradas.push({ id: id, ts: Date.now() });
+      guardar_entradas(entradas);
     }
     function tirar_pendente(id) {
-      var p = ler_pendentes();
-      var i = p.indexOf(id);
-      if (i !== -1) { p.splice(i, 1); sessionStorage.setItem(CHAVE, JSON.stringify(p)); }
+      var entradas = ler_entradas(), novas = [];
+      for (var i = 0; i < entradas.length; i++) {
+        if (entradas[i] && entradas[i].id !== id) novas.push(entradas[i]);
+      }
+      if (novas.length !== entradas.length) guardar_entradas(novas);
     }
 
     function atualizar_badge() {
@@ -182,7 +215,7 @@
 
     function render(d) {
       var itens = d.items || [];
-      var pendentes = ler_pendentes();
+      var pendentes = ids_pendentes();
       var n = d.unread || 0;
       // Desconta da badge o que o clique de agora marcou e o servidor ainda
       // nao persistiu (corrida entre o POST e o GET desta pagina).
@@ -213,22 +246,25 @@
     function enviar_leitura(id) {
       fetch('/notificacoes/' + encodeURIComponent(id) + '/lida', { method: 'POST', keepalive: true })
         .then(function (r) { if (r.ok) tirar_pendente(id); })
-        .catch(function () {}); // falhou: segue na fila; a proxima pagina reenvia
+        .catch(function () {}); // falhou: segue na fila; a proxima consulta reenvia
     }
 
     function reenviar_pendentes(itens) {
       var pendentes = ler_pendentes();
       for (var i = 0; i < pendentes.length; i++) {
-        var it = achar_item(itens, pendentes[i]);
-        if (!it || it.read) { tirar_pendente(pendentes[i]); continue; } // servidor ja registrou
-        enviar_leitura(pendentes[i]); // ainda nao registrou: reenvia (sem navegacao em curso)
+        var it = achar_item(itens, pendentes[i].id);
+        if (!it || it.read) { tirar_pendente(pendentes[i].id); continue; } // servidor ja registrou
+        enviar_leitura(pendentes[i].id); // ainda nao registrou: reenvia
       }
     }
 
     function carregar() {
       fetch('/notificacoes/json')
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { if (d) render(d); })
+        .then(function (r) {
+          if (r.status === 401) { parar(); return null; }       // sessao acabou: para de perguntar
+          return r.ok ? r.json() : null;                        // falha: mantem o que estava na tela
+        })
+        .then(function (d) { if (d && typeof d.unread !== 'undefined') render(d); })
         .catch(function () {});
     }
 
@@ -260,8 +296,10 @@
       if (item.dataset.url) { window.location.href = item.dataset.url; } // navega ja
     });
 
+    var timer = setInterval(carregar, 30000);
+    function parar() { clearInterval(timer); }
+
     carregar();
-    setInterval(carregar, 30000);
   })();
   (function () {
     // Chat (Lote 16): o botao flutuante ja nasce visivel — visibilidade decidida

@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+{% block titulo %}Evolução &middot; {{ aluno.get('name') }} &middot; GymTracker{% endblock %}
+{% block conteudo %}
+<style>
+  .cartao-acordeao { padding: 0; overflow: hidden; }
+  .acordeao-cabecalho {
+    display: flex; align-items: center; gap: .6rem; width: 100%;
+    background: none; border: 0; padding: 1rem 1.25rem; cursor: pointer;
+    text-align: left; color: inherit; font: inherit;
+  }
+  .acordeao-cabecalho:hover { background: rgba(148, 163, 184, .08); }
+  .acordeao-titulo { font-weight: 700; font-size: 1.05rem; }
+  .acordeao-resumo { margin-left: auto; font-size: .85rem; white-space: nowrap; }
+  .acordeao-seta { transition: transform .2s; flex-shrink: 0; }
+  .acordeao-cabecalho[aria-expanded="true"] .acordeao-seta { transform: rotate(180deg); }
+  .acordeao-corpo { padding: 0 1.25rem 1.25rem; }
+  .grafico-wrap { position: relative; }
+  .grafico-tooltip {
+    position: absolute; left: 0; top: 0; z-index: 5;
+    transform: translate(-50%, -140%);
+    background: #0b1220; border: 1px solid #334155; color: #e2e8f0;
+    padding: .3rem .6rem; border-radius: .5rem; font-size: .8rem;
+    white-space: nowrap; pointer-events: none;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
+    opacity: 0; transition: opacity .12s ease;
+  }
+  .grafico-tooltip.show { opacity: 1; }
+  .seletor-aluno {
+    background: #0f172a; color: #e2e8f0; border: 1px solid #334155;
+    border-radius: .5rem; padding: .5rem .75rem; font: inherit; font-size: .95rem;
+    min-width: 220px; cursor: pointer;
+  }
+</style>
+
+<p><a href="/meus-alunos" class="mudo">&larr; Voltar para Meus Alunos</a></p>
+
+<div class="cabecalho-pagina">
+  <h1>Evolução &mdash; {{ aluno.get('name') }}</h1>
+  <p class="mudo">Evolução do peso nos treinos do aluno ao longo dos dias. Clique no nome de um exercício para abrir o gráfico.</p>
+</div>
+
+{% if not falhou_alunos and alunos %}
+<div class="cartao" style="display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; margin-bottom:1.25rem;">
+  <label for="seletor-aluno" style="font-weight:700;">Ver progressão de:</label>
+  <select id="seletor-aluno" class="seletor-aluno">
+    {% for a in alunos %}
+    <option value="{{ a.get('id') }}" {% if a.get('id') == aluno.get('id') %}selected{% endif %}>{{ a.get('name') }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}
+
+{% if falhou %}
+<div class="alerta-erro">Não foi possível carregar a evolução. Verifique o uvicorn.</div>
+{% elif not exercicios %}
+<div class="vazio">
+  <p><strong>Este aluno ainda não registrou treinos.</strong></p>
+  <p class="mudo">Quando ele finalizar treinos, a evolução de carga por exercício aparece aqui.</p>
+  <a href="/meus-alunos/{{ aluno.get('id') }}" class="btn btn-primario">Voltar ao aluno</a>
+</div>
+{% else %}
+
+<div class="cartao">
+  <h3>Comparação de períodos</h3>
+  <p class="mudo">Média de carga por exercício nos últimos 30 dias.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Exercício</th>
+        <th>Grupo</th>
+        <th>Média de peso<br>
+          <span style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;">últimos 30 dias</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in exercicios %}
+      <tr>
+        <td><a href="#ex-{{ loop.index }}" data-abre-ex="ex-{{ loop.index }}">{{ e.nome }}</a></td>
+        <td>{{ e.grupo }}</td>
+        <td>{{ e.m30_fmt }} kg</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% for e in exercicios %}
+<div class="cartao cartao-acordeao" id="ex-{{ loop.index }}">
+  <button type="button" class="acordeao-cabecalho" data-alvo="corpo-ex-{{ loop.index }}" aria-expanded="false">
+    <span class="acordeao-titulo">{{ e.nome }}</span>
+    <span class="badge">{{ e.grupo }}</span>
+    <span class="acordeao-resumo mudo">
+      {{ e.n_treinos }} treino(s) &middot; última {{ e.ultima_fmt }} kg
+      {% if e.tend == 'up' %}<span style="color:#4ade80;font-weight:700;">↑</span>
+      {% elif e.tend == 'down' %}<span style="color:#f87171;font-weight:700;">↓</span>
+      {% else %}<span class="mudo">→</span>{% endif %}
+    </span>
+    <span class="acordeao-seta">▾</span>
+  </button>
+
+  <div class="acordeao-corpo" id="corpo-ex-{{ loop.index }}" hidden>
+    <p class="mudo">
+      {{ e.n_treinos }} treino(s) &middot; {{ e.n_series }} série(s) &middot;
+      média geral {{ e.media_geral_fmt }} kg &middot; pico {{ e.pico_fmt }} kg
+    </p>
+
+    <p><strong>Peso por dia</strong> <span class="mudo">(vertical: carga média em kg &middot; passe o mouse ou toque nos pontos para ver o dia do treino &middot; últimos {{ e.pontos | length }} treino(s))</span></p>
+    <div class="grafico-wrap">
+      <svg id="grafico-ex-{{ loop.index }}" viewBox="0 0 600 240" role="img" style="width:100%;height:auto;display:block;"></svg>
+      <div class="grafico-tooltip"></div>
+    </div>
+    <script type="application/json" data-grafico="ex-{{ loop.index }}">{{ e.pontos | tojson }}</script>
+  </div>
+</div>
+{% endfor %}
+
+{% endif %}
+
+<script type="application/json" id="dados-evolucao">{"alunoAtual": {{ aluno.get('id') | tojson }}, "temSeletor": {{ (alunos | length > 0 and not falhou_alunos) | tojson }}}</script>
+
+<script>
+  (function () {
+    // Box de seleção: troca de aluno sem voltar à lista (Lote 15b).
+    var dadosPg = {};
+    try { dadosPg = JSON.parse(document.getElementById('dados-evolucao').textContent); } catch (e) { /* segue sem seletor */ }
+    if (dadosPg.temSeletor) {
+      var sel = document.getElementById('seletor-aluno');
+      if (sel) {
+        sel.addEventListener('change', function () {
+          var id = this.value;
+          if (!id || id === dadosPg.alunoAtual) return;
+          window.location.href = '/meus-alunos/' + encodeURIComponent(id) + '/evolucao';
+        });
+      }
+    }
+
+    var NS = 'http://www.w3.org/2000/svg';
+    var seq = 0;
+
+    function el(tag, attrs, texto) {
+      var n = document.createElementNS(NS, tag);
+      for (var k in attrs) n.setAttribute(k, attrs[k]);
+      if (texto !== undefined) n.textContent = texto;
+      return n;
+    }
+
+    function fmt(v) {
+      return Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+    }
+
+    // Curva suave MONOTONA (Fritsch-Carlson): limita a inclinacao para a linha
+    // nunca passar dos pontos — nao forma laco mesmo com pontos quase verticais
+    // (varios treinos no mesmo dia).
+    function caminhoSuave(p) {
+      if (p.length < 2) return '';
+      var n = p.length;
+      var dx = [], m = [], t = [];
+      for (var i = 0; i < n - 1; i++) {
+        dx[i] = p[i + 1].x - p[i].x;
+        m[i] = dx[i] === 0 ? 0 : (p[i + 1].y - p[i].y) / dx[i];
+      }
+      t[0] = m[0];
+      for (var i = 1; i < n - 1; i++) {
+        t[i] = (m[i - 1] * m[i] <= 0) ? 0 : (m[i - 1] + m[i]) / 2;
+      }
+      t[n - 1] = m[n - 2];
+      for (var i = 0; i < n - 1; i++) {
+        if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+        var a = t[i] / m[i], b = t[i + 1] / m[i];
+        var s = a * a + b * b;
+        if (s > 9) {
+          var tau = 3 / Math.sqrt(s);
+          t[i] = tau * a * m[i];
+          t[i + 1] = tau * b * m[i];
+        }
+      }
+      var d = 'M ' + p[0].x.toFixed(1) + ' ' + p[0].y.toFixed(1);
+      for (var i = 0; i < n - 1; i++) {
+        var c1x = p[i].x + dx[i] / 3;
+        var c1y = p[i].y + t[i] * dx[i] / 3;
+        var c2x = p[i + 1].x - dx[i] / 3;
+        var c2y = p[i + 1].y - t[i + 1] * dx[i] / 3;
+        d += ' C ' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ', ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) + ', ' + p[i + 1].x.toFixed(1) + ' ' + p[i + 1].y.toFixed(1);
+      }
+      return d;
+    }
+
+    function desenharGrafico(svg, pontos) {
+      if (svg.dataset.ok || !pontos.length) return;
+      svg.dataset.ok = '1';
+      seq += 1;
+      var suf = seq;
+
+      var W = 600, H = 240, L = 56, R = 16, T = 20, B = 20;
+      var largura = W - L - R, altura = H - T - B;
+
+      var ts = pontos.map(function (p) { return p.t; });
+      var ps = pontos.map(function (p) { return p.peso; });
+      var minT = Math.min.apply(null, ts), maxT = Math.max.apply(null, ts);
+      if (maxT === minT) maxT = minT + 1;
+      var minP = Math.min.apply(null, ps), maxP = Math.max.apply(null, ps);
+      if (maxP === minP) { minP -= 2.5; maxP += 2.5; }
+      var margem = (maxP - minP) * 0.18;
+      minP -= margem; maxP += margem;
+
+      function x(t) { return L + (t - minT) / (maxT - minT) * largura; }
+      function y(v) { return T + (1 - (v - minP) / (maxP - minP)) * altura; }
+      var yBase = H - B;
+
+      var defs = el('defs');
+      var grad = el('linearGradient', { id: 'grad-' + suf, x1: 0, y1: 0, x2: 0, y2: 1 });
+      grad.appendChild(el('stop', { offset: '0%', 'stop-color': '#38bdf8', 'stop-opacity': '0.30' }));
+      grad.appendChild(el('stop', { offset: '100%', 'stop-color': '#38bdf8', 'stop-opacity': '0' }));
+      var filtro = el('filter', { id: 'brilho-' + suf, x: '-30%', y: '-30%', width: '160%', height: '160%' });
+      filtro.appendChild(el('feDropShadow', { dx: '0', dy: '0', stdDeviation: '5', 'flood-color': '#38bdf8', 'flood-opacity': '0.35' }));
+      defs.appendChild(grad);
+      defs.appendChild(filtro);
+      svg.appendChild(defs);
+
+      var ticksY = [minP + margem, (minP + maxP) / 2, maxP - margem];
+      for (var j = 0; j < ticksY.length; j++) {
+        var vy = y(ticksY[j]);
+        svg.appendChild(el('line', { x1: L, x2: W - R, y1: vy, y2: vy, stroke: '#334155', 'stroke-width': 1, 'stroke-dasharray': '3 5' }));
+        svg.appendChild(el('text', { x: L - 8, y: vy + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#94a3b8' }, fmt(ticksY[j]) + ' kg'));
+      }
+      svg.appendChild(el('line', { x1: L, x2: W - R, y1: yBase, y2: yBase, stroke: '#475569', 'stroke-width': 1 }));
+
+      var coord = pontos.map(function (p) { return { x: x(p.t), y: y(p.peso) }; });
+
+      if (coord.length > 1) {
+        var dArea = caminhoSuave(coord)
+          + ' L ' + coord[coord.length - 1].x.toFixed(1) + ' ' + yBase
+          + ' L ' + coord[0].x.toFixed(1) + ' ' + yBase + ' Z';
+        svg.appendChild(el('path', { d: dArea, fill: 'url(#grad-' + suf + ')' }));
+      }
+
+      if (coord.length > 1) {
+        var linha = el('path', {
+          d: caminhoSuave(coord), fill: 'none', stroke: '#38bdf8', 'stroke-width': 3,
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round', filter: 'url(#brilho-' + suf + ')'
+        });
+        svg.appendChild(linha);
+        try {
+          var tam = linha.getTotalLength();
+          linha.style.strokeDasharray = tam;
+          linha.style.strokeDashoffset = tam;
+          requestAnimationFrame(function () {
+            linha.style.transition = 'stroke-dashoffset .9s ease-out';
+            linha.style.strokeDashoffset = '0';
+          });
+        } catch (e) { /* navegador sem getTotalLength: mostra a linha pronta */ }
+      }
+
+      var desenhadas = [];
+      for (var i = coord.length - 1; i >= 0; i--) {
+        var px = coord[i].x, py = coord[i].y;
+        var colide = desenhadas.some(function (m) { return Math.abs(m.x - px) < 38 && Math.abs(m.y - py) < 15; });
+        if (!colide) {
+          svg.appendChild(el('text', { x: px, y: py - 10, 'text-anchor': 'middle', 'font-size': 11, fill: '#e2e8f0', 'font-weight': 600 }, pontos[i].peso_fmt));
+          desenhadas.push({ x: px, y: py });
+        }
+      }
+
+      var wrap = svg.closest('.grafico-wrap');
+      var tip = wrap ? wrap.querySelector('.grafico-tooltip') : null;
+      for (var i = 0; i < coord.length; i++) {
+        (function (i) {
+          var px = coord[i].x, py = coord[i].y;
+          var c = el('circle', { cx: px, cy: py, r: 5, fill: '#38bdf8', stroke: '#0f172a', 'stroke-width': 2 });
+          svg.appendChild(c);
+          var hit = el('circle', { cx: px, cy: py, r: 16, fill: 'transparent', 'pointer-events': 'all', style: 'cursor:pointer;' });
+          function mostrar() {
+            c.setAttribute('r', 7);
+            if (!tip) return;
+            tip.textContent = pontos[i].rotulo + ' · ' + pontos[i].peso_fmt + ' kg';
+            var wr = wrap.getBoundingClientRect();
+            var cr = c.getBoundingClientRect();
+            tip.style.left = (cr.left - wr.left + cr.width / 2) + 'px';
+            tip.style.top = (cr.top - wr.top) + 'px';
+            tip.style.transform = (cr.top - wr.top > 70) ? 'translate(-50%, -140%)' : 'translate(-50%, 45%)';
+            tip.classList.add('show');
+          }
+          function ocultar() {
+            c.setAttribute('r', 5);
+            if (tip) tip.classList.remove('show');
+          }
+          hit.addEventListener('mouseenter', mostrar);
+          hit.addEventListener('mouseleave', ocultar);
+          hit.addEventListener('click', mostrar);
+          svg.appendChild(hit);
+        })(i);
+      }
+    }
+
+    // Cascata: abrir um item fecha o anterior; grafico desenhado ao abrir
+    var cabecalhos = document.querySelectorAll('.acordeao-cabecalho');
+    cabecalhos.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var corpo = document.getElementById(btn.getAttribute('data-alvo'));
+        var jaAberto = corpo && !corpo.hidden;
+        document.querySelectorAll('.acordeao-corpo').forEach(function (c) { c.hidden = true; });
+        document.querySelectorAll('.acordeao-cabecalho').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+        if (!jaAberto && corpo) {
+          corpo.hidden = false;
+          btn.setAttribute('aria-expanded', 'true');
+          var svg = corpo.querySelector('svg');
+          var dados = corpo.querySelector('script[type="application/json"][data-grafico]');
+          if (svg && dados) desenharGrafico(svg, JSON.parse(dados.textContent));
+        }
+      });
+    });
+
+    // Links da tabela abrem o item correspondente e rolam ate ele
+    document.querySelectorAll('a[data-abre-ex]').forEach(function (a) {
+      a.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var alvo = document.getElementById(a.getAttribute('data-abre-ex'));
+        if (!alvo) return;
+        var corpo = alvo.querySelector('.acordeao-corpo');
+        var btn = alvo.querySelector('.acordeao-cabecalho');
+        if (corpo && corpo.hidden && btn) btn.click();
+        alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  })();
+</script>
+{% endblock %}

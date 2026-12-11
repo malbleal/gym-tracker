@@ -315,3 +315,63 @@ def list_sessions(
         .all()
     )
     return [serialize_session(s) for s in sessions]
+
+
+@router.post("/sessions", status_code=201)
+def create_session(
+    payload: SessionCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Registra o treino concluido (rota que faltava na migracao do Lote 3).
+
+    Somente o proprio aluno grava na ficha dele. Ficha inexistente ou de
+    terceiro responde 404 — o mesmo codigo que a web ja trata com a mensagem
+    amigavel. Reenvio da mesma ficha dentro da janela de deduplicacao devolve
+    a sessao ja gravada, sem criar uma segunda identica.
+    """
+    plan = db.get(WorkoutPlan, payload.planId)
+    if not plan or plan.student_id != user.id:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Ficha não encontrada ou você não é o dono dela."
+        )
+
+    if not payload.sets:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nenhuma série informada.")
+
+    agora = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # Deduplicacao (JANELA_DEDUP): duplo clique ou reenvio do navegador nao grava duas sessoes.
+    recente = (
+        db.query(WorkoutSession)
+        .filter(
+            WorkoutSession.plan_id == plan.id,
+            WorkoutSession.started_at >= agora - JANELA_DEDUP,
+        )
+        .order_by(WorkoutSession.started_at.desc())
+        .first()
+    )
+    if recente:
+        return JSONResponse(status_code=200, content=serialize_session(recente))
+
+    sessao = WorkoutSession(
+        plan_id=plan.id,
+        started_at=agora,
+        finished_at=agora,
+        duration_min=payload.durationMin,
+        sets=[
+            WorkoutSessionSet(
+                set_number=max(1, s.setNumber),
+                reps=max(0, s.reps),
+                weight=max(0.0, s.weight),
+                completed=s.completed,
+                exercise_name=(s.exerciseName or "").strip() or "Exercício",
+                muscle_group=(s.muscleGroup or "").strip(),
+            )
+            for s in payload.sets
+        ],
+    )
+    db.add(sessao)
+    db.commit()
+    db.refresh(sessao)
+    return serialize_session(sessao)

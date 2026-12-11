@@ -11,3 +11,4 @@ class CheckoutIn(BaseModel):
 class ProPriceIn(BaseModel):
     proPriceCents: float
     plan: str = "MONTHLY"
+    kind: str = "ALUNO"  # ALUNO = Pro do aluno | PROFESSOR = plano Professor PRO

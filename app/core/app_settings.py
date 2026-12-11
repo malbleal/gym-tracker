@@ -2,12 +2,17 @@
 
 from app.models import AppSetting
 
-# Precos do Pro em centavos, um por periodo de cobranca
+# Precos do Pro (aluno) em centavos, um por periodo de cobranca
 SETTING_PRO_PRICE_MONTHLY = "pro_price_monthly_cents"
 SETTING_PRO_PRICE_QUARTERLY = "pro_price_quarterly_cents"
 SETTING_PRO_PRICE_YEARLY = "pro_price_yearly_cents"
 # Legado do Lote 9: preco unico do Pro; hoje serve como fallback do MENSAL
 SETTING_PRO_PRICE_CENTS = "pro_price_cents"
+
+# Precos do Professor PRO em centavos (plano proprio, mais caro que o de aluno)
+SETTING_PROF_PRICE_MONTHLY = "prof_price_monthly_cents"
+SETTING_PROF_PRICE_QUARTERLY = "prof_price_quarterly_cents"
+SETTING_PROF_PRICE_YEARLY = "prof_price_yearly_cents"
 
 
 def get_setting(db: Session, key: str) -> str | None:
@@ -35,7 +40,7 @@ def _ler_cents(db: Session, key: str) -> int | None:
 
 
 def get_pro_prices_cents(db: Session) -> dict:
-    """Preco do Pro por periodo (MONTHLY/QUARTERLY/YEARLY), em centavos. None = nao definido."""
+    """Preco do Pro (aluno) por periodo, em centavos. None = nao definido."""
     mensal = _ler_cents(db, SETTING_PRO_PRICE_MONTHLY)
     if mensal is None:
         mensal = _ler_cents(db, SETTING_PRO_PRICE_CENTS)  # herda o preco unico definido antes
@@ -43,6 +48,15 @@ def get_pro_prices_cents(db: Session) -> dict:
         "MONTHLY": mensal,
         "QUARTERLY": _ler_cents(db, SETTING_PRO_PRICE_QUARTERLY),
         "YEARLY": _ler_cents(db, SETTING_PRO_PRICE_YEARLY),
+    }
+
+
+def get_prof_prices_cents(db: Session) -> dict:
+    """Preco do Professor PRO por periodo, em centavos. None = nao definido."""
+    return {
+        "MONTHLY": _ler_cents(db, SETTING_PROF_PRICE_MONTHLY),
+        "QUARTERLY": _ler_cents(db, SETTING_PROF_PRICE_QUARTERLY),
+        "YEARLY": _ler_cents(db, SETTING_PROF_PRICE_YEARLY),
     }
 
 

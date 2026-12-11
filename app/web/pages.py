@@ -505,7 +505,7 @@ async def acao_admin_usuarios(
     elif acao in ("activate", "deactivate", "regenerate_code", "toggle_code"):
         corpo = {"action": acao}
     else:
-        return RedirectResponse("/admin/usuarios?erro=" + quote("Ação inválida."), status_code=303)
+        return RedirectResponse("/admin/usuarios?erro=" + quote("Ação inválido."), status_code=303)
 
     try:
         resp = await chamar_api("PATCH", f"/admin/users/{user_id}", token=token, json=corpo)
@@ -580,6 +580,7 @@ async def enviar_anuncio_admin(
 from app.web.assinatura import router as assinatura_router  # noqa: E402
 from app.web.alunos import router as alunos_router  # noqa: E402
 from app.web.chat import router as chat_router  # noqa: E402
+from app.web.evolucao import router as evolucao_router  # noqa: E402
 from app.web.exercicios import router as exercicios_router  # noqa: E402
 from app.web.historico import router as historico_router  # noqa: E402
 from app.web.notificacoes import router as notificacoes_router  # noqa: E402
@@ -589,6 +590,7 @@ from app.web.treinos import router as treinos_router  # noqa: E402
 router.include_router(assinatura_router)
 router.include_router(alunos_router)
 router.include_router(chat_router)
+router.include_router(evolucao_router)
 router.include_router(exercicios_router)
 router.include_router(historico_router)
 router.include_router(solicitacoes_router)

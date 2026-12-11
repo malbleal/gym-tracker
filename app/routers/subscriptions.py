@@ -8,9 +8,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.app_settings import (
+    SETTING_PROF_PRICE_MONTHLY,
+    SETTING_PROF_PRICE_QUARTERLY,
+    SETTING_PROF_PRICE_YEARLY,
     SETTING_PRO_PRICE_MONTHLY,
     SETTING_PRO_PRICE_QUARTERLY,
     SETTING_PRO_PRICE_YEARLY,
+    get_prof_prices_cents,
     get_pro_prices_cents,
     set_setting,
 )
@@ -73,7 +77,8 @@ def _meses_do_ref(external_ref: str | None) -> int:
 
 def activate_pro(db: Session, user_id: str, months: int = 1) -> None:
     """Libera o Pro por `months` meses. Se o Pro ainda estiver valendo, o novo periodo
-    comeca no fim do atual (renovacao feita antes de vencer empilha, nao perde dias)."""
+    comeca no fim do atual (renovacao feita antes de vencer empilha, nao perde dias).
+    Quem paga e PROFESSOR vira Professor PRO na hora — sem solicitar ao ADMIN."""
     agora = datetime.now(timezone.utc).replace(tzinfo=None)
     sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
     base = agora
@@ -86,6 +91,9 @@ def activate_pro(db: Session, user_id: str, months: int = 1) -> None:
     sub.status = SubStatus.ACTIVE
     sub.gateway = "mercadopago"
     sub.current_period_end = add_months(base, months)
+    pagador = db.get(User, user_id)
+    if pagador and pagador.role == Role.PROFESSOR and (pagador.tipo_professor or "PARCERIA") != "PRO":
+        pagador.tipo_professor = "PRO"  # pagou, e PRO: o Parceria so o ADMIN atribui
     db.commit()
 
 
@@ -101,7 +109,7 @@ def minha_assinatura(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Situacao da assinatura do usuario logado + uso de fichas + precos do Pro por periodo."""
+    """Situacao da assinatura do usuario logado + uso de fichas + precos do Pro e do Professor PRO."""
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     eff = effective_plan_type(sub)
     count = db.query(WorkoutPlan).filter(WorkoutPlan.student_id == user.id).count()
@@ -127,6 +135,7 @@ def minha_assinatura(
         "limit": PLAN_LIMITS[eff],
         "limits": {"FREE": PLAN_LIMITS[PlanType.FREE], "PRO": PLAN_LIMITS[PlanType.PRO]},
         "prices": get_pro_prices_cents(db),
+        "profPrices": get_prof_prices_cents(db),
         "proPriceCents": get_pro_prices_cents(db)["MONTHLY"],
         "paymentsConfigured": mp_configured(),
         "pendingPix": {
@@ -147,7 +156,11 @@ def checkout(
     user: User = Depends(get_current_user),
 ):
     """Inicia a contratacao do Pro (PIX mensal/trimestral/anual ou cartao mensal).
+    Professor contrata o Professor PRO (preco proprio); aluno, o Pro de aluno.
     O Pro SO e liberado quando o pagamento e confirmado (webhook ou polling)."""
+    eh_professor = user.role == Role.PROFESSOR
+    nome_plano = "Professor PRO" if eh_professor else "Pro"
+
     method = "CARD" if payload.method == "CARD" else "PIX"
     periodo = (payload.period or "MONTHLY").upper()
     if periodo not in PERIODO_MESES:
@@ -162,13 +175,16 @@ def checkout(
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if effective_plan_type(sub) == PlanType.PRO:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Você já possui o plano Pro ativo.")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Você já possui o plano {nome_plano} ativo."
+        )
 
-    price_cents = get_pro_prices_cents(db).get(periodo)
+    precos = get_prof_prices_cents(db) if eh_professor else get_pro_prices_cents(db)
+    price_cents = precos.get(periodo)
     if price_cents is None or price_cents <= 0:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "O preço do plano Pro ainda não foi definido. Contate o administrador.",
+            f"O preço do plano {nome_plano} ainda não foi definido. Contate o administrador.",
         )
 
     if not mp_configured():
@@ -197,7 +213,7 @@ def checkout(
 
     external_ref = f"sub_{user.id}_{int(datetime.now().timestamp() * 1000)}_{periodo}"
     notification_url = f"{settings.api_base_url.rstrip('/')}/webhooks/mercadopago"
-    descricao = f"GymTracker Pro - plano {PERIODO_ROTULO[periodo]}"
+    descricao = f"GymTracker {nome_plano} - plano {PERIODO_ROTULO[periodo]}"
 
     if method == "PIX":
         try:
@@ -332,13 +348,14 @@ def admin_get_settings(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Configuracoes gerais do app (somente ADMIN): precos do Pro por periodo."""
+    """Configuracoes gerais do app (somente ADMIN): precos do Pro e do Professor PRO."""
     if user.role != Role.ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso negado")
     precos = get_pro_prices_cents(db)
     return {
         "proPriceCents": precos["MONTHLY"],
         "prices": precos,
+        "profPrices": get_prof_prices_cents(db),
         "limits": {"FREE": PLAN_LIMITS[PlanType.FREE], "PRO": PLAN_LIMITS[PlanType.PRO]},
     }
 
@@ -356,18 +373,29 @@ def admin_put_settings(
     if plano not in PERIODO_MESES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Plano inválido")
 
+    tipo = (payload.kind or "ALUNO").upper()
+    if tipo not in ("ALUNO", "PROFESSOR"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tipo de plano inválido")
+
     cents = payload.proPriceCents
     if not math.isfinite(cents) or cents < 0 or cents > 100000000:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Valor inválido")
     cents = int(round(cents))
 
-    chave = {
-        "MONTHLY": SETTING_PRO_PRICE_MONTHLY,
-        "QUARTERLY": SETTING_PRO_PRICE_QUARTERLY,
-        "YEARLY": SETTING_PRO_PRICE_YEARLY,
-    }[plano]
-    set_setting(db, chave, str(cents))
-    return {"ok": True, "plan": plano, "proPriceCents": cents}
+    chaves = {
+        "ALUNO": {
+            "MONTHLY": SETTING_PRO_PRICE_MONTHLY,
+            "QUARTERLY": SETTING_PRO_PRICE_QUARTERLY,
+            "YEARLY": SETTING_PRO_PRICE_YEARLY,
+        },
+        "PROFESSOR": {
+            "MONTHLY": SETTING_PROF_PRICE_MONTHLY,
+            "QUARTERLY": SETTING_PROF_PRICE_QUARTERLY,
+            "YEARLY": SETTING_PROF_PRICE_YEARLY,
+        },
+    }[tipo]
+    set_setting(db, chaves[plano], str(cents))
+    return {"ok": True, "plan": plano, "kind": tipo, "proPriceCents": cents}
 
 
 @router.post("/webhooks/mercadopago")

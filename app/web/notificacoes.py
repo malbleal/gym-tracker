@@ -5,25 +5,37 @@ from app.web.deps import chamar_api, token_da_requisicao, usuario_logado
 
 router = APIRouter(include_in_schema=False)
 
-_VAZIO = {"unread": 0, "items": []}
-
 
 @router.get("/notificacoes/json")
 async def notificacoes_json(request: Request):
-    """Proxy com cookie para o sininho: GET /notificacoes da API pede Bearer."""
+    """Proxy com cookie para o sininho: GET /notificacoes da API pede Bearer.
+
+    Correcao do bug "notificacoes somem": antes, qualquer tropico (uvicorn
+    recarregando, /auth/me fora do ar) respondia 200 com {"unread": 0,
+    "items": []} e o JS apagava painel e badge na hora. Agora falha e reportada
+    como falha; o JS mantem o ultimo estado ate a proxima consulta.
+    """
     token = token_da_requisicao(request)
     if not token:
-        return JSONResponse(_VAZIO)
-    usuario = await usuario_logado(token)
+        return JSONResponse({"error": "Não autenticado."}, status_code=401)
+    try:
+        usuario = await usuario_logado(token)
+    except Exception:
+        return JSONResponse({"error": "Servidor indisponível."}, status_code=503)
     if not usuario:
-        return JSONResponse(_VAZIO)
+        return JSONResponse({"error": "Sessão expirada."}, status_code=401)
     try:
         resp = await chamar_api("GET", "/notificacoes", token=token)
     except Exception:
-        return JSONResponse(_VAZIO)
-    if resp.status_code == 200 and isinstance(resp.json(), dict):
-        return JSONResponse(resp.json())
-    return JSONResponse(_VAZIO)
+        return JSONResponse({"error": "Servidor indisponível."}, status_code=503)
+    try:
+        dados = resp.json()
+    except Exception:
+        dados = None
+    if resp.status_code == 200 and isinstance(dados, dict) and "unread" in dados:
+        return JSONResponse(dados)
+    # A API respondeu, mas fora do esperado: erro de verdade, nunca "vazio".
+    return JSONResponse({"error": "Resposta inesperada da API."}, status_code=502)
 
 
 @router.post("/notificacoes/lidas")

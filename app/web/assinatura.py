@@ -56,6 +56,37 @@ def _validade_fmt(iso: str | None) -> str | None:
         return None
 
 
+def _montar_planos(precos: dict) -> list:
+    """Cartoes por periodo com preco, equivalente mensal e % de economia."""
+    mensal = precos.get("MONTHLY")
+    planos = []
+    for codigo in PERIODO_MESES:
+        cents = precos.get(codigo)
+        meses = PERIODO_MESES[codigo]
+        economia = None
+        if cents and mensal and codigo != "MONTHLY" and mensal * meses > cents:
+            pct = int(round((1 - cents / (mensal * meses)) * 100))
+            if pct >= 5:
+                economia = pct
+        planos.append({
+            "codigo": codigo,
+            "rotulo": PERIODO_ROTULO[codigo],
+            "unidade": PERIODO_UNIDADE[codigo],
+            "preco_fmt": _fmt_brl(cents),
+            "por_mes_fmt": _fmt_brl(int(round(cents / meses))) if cents else None,
+            "economia": economia,
+        })
+    return planos
+
+
+def _precos_admin(precos: dict) -> dict:
+    """Valores em reais para preencher os campos do administrador."""
+    return {
+        codigo: (f"{precos[codigo] / 100:.2f}".replace(".", ",") if precos.get(codigo) else "")
+        for codigo in PERIODO_ROTULO
+    }
+
+
 @router.get("/minha-assinatura", response_class=HTMLResponse)
 async def pagina_assinatura(request: Request, ok: str = "", erro: str = "", status: str = ""):
     token = token_da_requisicao(request)
@@ -79,31 +110,18 @@ async def pagina_assinatura(request: Request, ok: str = "", erro: str = "", stat
             falhou = True
 
     pix_dados = dados.get("pendingPix") or {}
-    precos = dados.get("prices") or {}
-    if not precos and dados.get("proPriceCents"):
-        precos = {"MONTHLY": dados.get("proPriceCents")}
+    precos_aluno = dados.get("prices") or {}
+    if not precos_aluno and dados.get("proPriceCents"):
+        precos_aluno = {"MONTHLY": dados.get("proPriceCents")}
+    precos_prof = dados.get("profPrices") or {}
 
-    planos = []
-    for codigo in PERIODO_MESES:
-        cents = precos.get(codigo)
-        meses = PERIODO_MESES[codigo]
-        planos.append({
-            "codigo": codigo,
-            "rotulo": PERIODO_ROTULO[codigo],
-            "unidade": PERIODO_UNIDADE[codigo],
-            "preco_fmt": _fmt_brl(cents),
-            "por_mes_fmt": _fmt_brl(int(round(cents / meses))) if cents else None,
-        })
-
-    preco_admin = {
-        codigo: (f"{precos[codigo] / 100:.2f}".replace(".", ",") if precos.get(codigo) else "")
-        for codigo in PERIODO_ROTULO
-    }
-
-    # Lote 15a: professor nao compra Pro de aluno — o plano dele e "Professor"
-    # (Parceria ou Pro), com fichas ilimitadas. Sem checkout, sem cancelar.
+    # Lote 15b: professor contrata o PLANO DELE (Professor PRO, preco proprio,
+    # mais caro). Quem paga vira Professor PRO na hora (activate_pro grava o
+    # tipo); Parceria segue sendo atribuida SOMENTE pelo administrador.
     eh_professor = usuario.get("role") == "PROFESSOR"
-    rotulo_professor = "Professor Pro" if (usuario.get("tipoProfessor") or "PARCERIA") == "PRO" else "Professor Parceria"
+    tipo_professor = (usuario.get("tipoProfessor") or "PARCERIA").upper()
+    eh_professor_pro = tipo_professor == "PRO"
+    rotulo_professor = "Professor Pro" if eh_professor_pro else "Professor Parceria"
 
     return templates.TemplateResponse(
         request,
@@ -111,6 +129,8 @@ async def pagina_assinatura(request: Request, ok: str = "", erro: str = "", stat
         {
             "usuario": usuario,
             "eh_professor": eh_professor,
+            "tipo_professor": tipo_professor,
+            "eh_professor_pro": eh_professor_pro,
             "rotulo_professor": rotulo_professor,
             "plano": dados.get("plan", "FREE"),
             "status_sub": (dados.get("status") or "").upper(),
@@ -120,8 +140,10 @@ async def pagina_assinatura(request: Request, ok: str = "", erro: str = "", stat
             "fichas_limite": dados.get("limit", "—"),
             "fichas_limite_pro": (dados.get("limits") or {}).get("PRO", "—"),
             "pagamentos_ok": bool(dados.get("paymentsConfigured")),
-            "planos": planos,
-            "preco_admin": preco_admin,
+            "planos": _montar_planos(precos_aluno),
+            "planos_prof": _montar_planos(precos_prof),
+            "preco_admin": _precos_admin(precos_aluno),
+            "preco_admin_prof": _precos_admin(precos_prof),
             "pix": {
                 "id": pix_dados.get("id"),
                 "qrCode": pix_dados.get("qrCode"),
@@ -225,10 +247,12 @@ async def cancelar(request: Request):
 @router.post("/minha-assinatura/preco")
 async def salvar_precos(
     request: Request,
+    tipo: str = Form("ALUNO"),
     preco_mensal: str = Form(""),
     preco_trimestral: str = Form(""),
     preco_anual: str = Form(""),
 ):
+    """Salva os precos por periodo. tipo: ALUNO (Pro) ou PROFESSOR (Professor PRO)."""
     token = token_da_requisicao(request)
     if not token:
         return RedirectResponse("/login", status_code=303)
@@ -237,6 +261,11 @@ async def salvar_precos(
         return RedirectResponse("/logout", status_code=303)
     if usuario.get("role") != "ADMIN":
         return RedirectResponse("/painel", status_code=303)
+
+    tipo = (tipo or "ALUNO").upper()
+    if tipo not in ("ALUNO", "PROFESSOR"):
+        tipo = "ALUNO"
+    rotulo_tipo = "do Professor PRO" if tipo == "PROFESSOR" else "do Pro"
 
     enviados = {
         "MONTHLY": preco_mensal,
@@ -250,14 +279,14 @@ async def salvar_precos(
         if not cents or cents <= 0 or cents > 100000000:
             return RedirectResponse(
                 "/minha-assinatura?erro=" + quote(
-                    f"Valor inválido no plano {PERIODO_ROTULO[codigo]}: use algo como 29,90."
+                    f"Valor inválido no plano {PERIODO_ROTULO[codigo]} {rotulo_tipo}: use algo como 29,90."
                 ),
                 status_code=303,
             )
         try:
             resp = await chamar_api(
                 "PUT", "/admin/settings", token=token,
-                json={"plan": codigo, "proPriceCents": cents},
+                json={"plan": codigo, "proPriceCents": cents, "kind": tipo},
             )
         except httpx.HTTPError:
             return RedirectResponse(
@@ -271,34 +300,3 @@ async def salvar_precos(
             )
 
     return RedirectResponse("/minha-assinatura?ok=" + quote("Preços atualizados."), status_code=303)
-
-
-@router.post("/minha-assinatura/solicitar-pro")
-async def solicitar_pro_web(request: Request):
-    """Professor Parceria pede a ativacao do Professor PRO (Lote 15a)."""
-    token = token_da_requisicao(request)
-    if not token:
-        return RedirectResponse("/login", status_code=303)
-    usuario = await usuario_logado(token)
-    if not usuario:
-        return RedirectResponse("/logout", status_code=303)
-    if usuario.get("role") != "PROFESSOR":
-        return RedirectResponse("/painel", status_code=303)
-
-    try:
-        resp = await chamar_api("POST", "/professor-pro/solicitar", token=token)
-    except httpx.HTTPError:
-        return RedirectResponse(
-            "/minha-assinatura?erro=" + quote("Servidor indisponível. Verifique o uvicorn na porta 8000."),
-            status_code=303,
-        )
-    if resp.status_code == 200:
-        try:
-            msg = resp.json().get("message") or "Solicitação registrada! O administrador recebeu um aviso."
-        except Exception:
-            msg = "Solicitação registrada! O administrador recebeu um aviso."
-        return RedirectResponse("/minha-assinatura?ok=" + quote(msg), status_code=303)
-    return RedirectResponse(
-        "/minha-assinatura?erro=" + quote(detalhe_do_erro(resp, "Não foi possível registrar a solicitação.")),
-        status_code=303,
-    )
